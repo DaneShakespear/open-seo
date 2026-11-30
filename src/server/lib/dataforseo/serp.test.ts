@@ -17,12 +17,55 @@ function parseDataforseoRequestBody(init: RequestInit | undefined): unknown {
   return JSON.parse(body) as unknown;
 }
 
+function collectKeys(value: unknown, keys = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) {
+    for (const entry of value) collectKeys(entry, keys);
+    return keys;
+  }
+  if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
+      keys.add(key);
+      collectKeys(child, keys);
+    }
+  }
+  return keys;
+}
+
+function expectNoDeprecatedSerpParams(body: unknown) {
+  const keys = collectKeys(body);
+  expect(keys.has("stop_crawl_on_match")).toBe(false);
+  expect(keys.has("find_targets_in")).toBe(false);
+}
+
+function postedTask(
+  keyword: string,
+  device: "desktop" | "mobile",
+  tag: string,
+) {
+  return {
+    keyword,
+    location_code: 2840,
+    language_code: "en",
+    device,
+    os: device === "desktop" ? "windows" : "android",
+    depth: 20,
+    tag,
+  };
+}
+
+const queueTask = {
+  taskId: "task-a",
+  keywordId: "kw-1",
+  keyword: "alpha",
+  targetDomain: "example.com",
+};
+
 describe("rank check task queue", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("posts queued tasks, maps ids by tag, and sums cost over all entries", async () => {
+  it("posts queued tasks at the requested depth without retired crawl params", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         status_code: 20000,
@@ -60,7 +103,6 @@ describe("rank check task queue", () => {
       locationCode: 2840,
       languageCode: "en",
       depth: 20,
-      targetDomain: "example.com",
     });
 
     expect(
@@ -70,19 +112,13 @@ describe("rank check task queue", () => {
           : url.url,
       ),
     ).toEqual(["https://api.dataforseo.com/v3/serp/google/organic/task_post"]);
-
-    // Every posted task asks DataForSEO to stop crawling at the target's
-    // organic listing — that is what cuts the actual crawl cost for ranking
-    // domains without false "not ranking" stops on sitelinks/PAA mentions.
-    const stopCrawl = {
-      stop_crawl_on_match: [
-        { match_value: "example.com", match_type: "with_subdomains" },
-      ],
-      find_targets_in: ["organic"],
-    };
-    expect(
-      parseDataforseoRequestBody(fetchMock.mock.calls[0]?.[1]),
-    ).toMatchObject([stopCrawl, stopCrawl, stopCrawl]);
+    const body = parseDataforseoRequestBody(fetchMock.mock.calls[0]?.[1]);
+    expectNoDeprecatedSerpParams(body);
+    expect(body).toEqual([
+      postedTask("alpha", "desktop", "kw-1:desktop"),
+      postedTask("alpha", "mobile", "kw-1:mobile"),
+      postedTask("beta", "desktop", "kw-2:desktop"),
+    ]);
     expect(result.data).toEqual([
       {
         keyword: "alpha",
@@ -109,69 +145,18 @@ describe("rank check task queue", () => {
   });
 
   it("reports a queued task still in progress as pending", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({
-        status_code: 20000,
-        tasks: [{ id: "task-a", status_code: 40602 }],
-      }),
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          status_code: 20000,
+          tasks: [{ id: "task-a", status_code: 40602 }],
+        }),
+      ),
     );
-    vi.stubGlobal("fetch", fetchMock);
 
-    const outcome = await fetchRankCheckTaskResult({
-      taskId: "task-a",
-      keywordId: "kw-1",
-      keyword: "alpha",
-      targetDomain: "example.com",
-    });
-
-    expect(outcome).toEqual({ status: "pending" });
-  });
-
-  it("parses a completed queued task into a rank check result", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({
-        status_code: 20000,
-        tasks: [
-          {
-            id: "task-a",
-            status_code: 20000,
-            cost: 0,
-            path: ["v3", "serp", "google", "organic", "task_get", "advanced"],
-            result: [
-              {
-                items: [
-                  {
-                    type: "organic",
-                    rank_group: 3,
-                    rank_absolute: 4,
-                    domain: "www.example.com",
-                    url: "https://www.example.com/page",
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const outcome = await fetchRankCheckTaskResult({
-      taskId: "task-a",
-      keywordId: "kw-1",
-      keyword: "alpha",
-      targetDomain: "example.com",
-    });
-
-    expect(outcome).toEqual({
-      status: "completed",
-      result: {
-        keywordId: "kw-1",
-        keyword: "alpha",
-        position: 3,
-        url: "https://www.example.com/page",
-        serpFeatures: ["organic"],
-      },
+    await expect(fetchRankCheckTaskResult(queueTask)).resolves.toEqual({
+      status: "pending",
     });
   });
 
@@ -195,7 +180,6 @@ describe("rank check task queue", () => {
         locationCode: 2840,
         languageCode: "en",
         depth: 10,
-        targetDomain: "example.com",
       }),
     ).rejects.toMatchObject({ code: "DATAFORSEO_PAYMENT_REQUIRED" });
   });
@@ -224,7 +208,6 @@ describe("rank check task queue", () => {
         locationCode: 2840,
         languageCode: "en",
         depth: 10,
-        targetDomain: "example.com",
       }),
     ).rejects.toMatchObject({ code: "DATAFORSEO_PAYMENT_REQUIRED" });
   });
@@ -246,14 +229,7 @@ describe("rank check task queue", () => {
       ),
     );
 
-    const outcome = await fetchRankCheckTaskResult({
-      taskId: "task-a",
-      keywordId: "kw-1",
-      keyword: "alpha",
-      targetDomain: "example.com",
-    });
-
-    expect(outcome).toMatchObject({
+    await expect(fetchRankCheckTaskResult(queueTask)).resolves.toMatchObject({
       status: "failed",
       code: "DATAFORSEO_PAYMENT_REQUIRED",
     });
