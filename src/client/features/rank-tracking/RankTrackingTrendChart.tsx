@@ -133,7 +133,7 @@ export function RankTrendChart({
             {series.map((s) => (
               <Line
                 key={s.dataKey}
-                type="monotone"
+                type="linear"
                 dataKey={s.dataKey}
                 name={s.name}
                 stroke={s.color}

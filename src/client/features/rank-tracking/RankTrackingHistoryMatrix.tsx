@@ -61,12 +61,17 @@ export function RankTrackingHistoryMatrix({
                   {kw.keyword}
                 </td>
                 {runs.map((r, i) => {
+                  const checked = byRun?.has(r.runId) ?? false;
                   const position = byRun?.get(r.runId) ?? null;
                   const previous =
                     i > 0 ? (byRun?.get(runs[i - 1].runId) ?? null) : undefined;
                   return (
                     <td key={r.runId} className="text-right">
-                      <MatrixCell position={position} previous={previous} />
+                      <MatrixCell
+                        checked={checked}
+                        position={position}
+                        previous={previous}
+                      />
                     </td>
                   );
                 })}
@@ -80,14 +85,32 @@ export function RankTrackingHistoryMatrix({
 }
 
 function MatrixCell({
+  checked,
   position,
   previous,
 }: {
+  checked: boolean;
   position: number | null;
   previous: number | null | undefined;
 }) {
+  if (!checked)
+    return (
+      <span
+        className="text-warning text-xs"
+        title="No saved check for this keyword and device"
+      >
+        Unknown
+      </span>
+    );
   if (position === null) {
-    return <span className="text-base-content/30">—</span>;
+    return (
+      <span
+        className="text-base-content/50 text-xs"
+        title="Checked; not found in returned organic results"
+      >
+        Not found
+      </span>
+    );
   }
   // Only show a change arrow when both checks ranked (no subtracting through a
   // null, matching the rest of the rank-tracking UI).
@@ -124,6 +147,7 @@ function buildMatrix(cells: RankPositionMatrixCell[]): {
   const cellByKeyword = new Map<string, Map<string, number | null>>();
   for (const c of cells) {
     runMap.set(c.runId, c.checkedAt);
+    if (c.trackingKeywordId === null) continue;
     let byRun = cellByKeyword.get(c.trackingKeywordId);
     if (!byRun) {
       byRun = new Map();

@@ -60,9 +60,19 @@ export function DeviceRankCell({
 }) {
   const { position, previousPosition } = result;
 
+  if (result.checked === false)
+    return <span className="text-warning text-xs">Unknown</span>;
+
   // Nothing at all
   if (position === null && previousPosition === null) {
-    return <span className="text-base-content/40">-</span>;
+    return (
+      <span
+        className="text-base-content/50 text-xs"
+        title="Checked; not found in returned organic results"
+      >
+        Not found
+      </span>
+    );
   }
 
   // Was ranking, now lost
@@ -74,7 +84,7 @@ export function DeviceRankCell({
         </span>
         <span className="text-base-content/30">→</span>
         <span className="font-mono rounded px-1.5 py-0.5 text-xs font-semibold bg-error/20 text-error">
-          lost
+          not found
         </span>
       </span>
     );
@@ -187,6 +197,8 @@ export function buildRankTrackingExport(
     ...(showDesktop
       ? [
           "Desktop Position",
+          "Desktop Status",
+          "Desktop Checked At",
           "Desktop Change",
           "Desktop URL",
           "Desktop SERP Features",
@@ -195,6 +207,8 @@ export function buildRankTrackingExport(
     ...(showMobile
       ? [
           "Mobile Position",
+          "Mobile Status",
+          "Mobile Checked At",
           "Mobile Change",
           "Mobile URL",
           "Mobile SERP Features",
@@ -211,7 +225,15 @@ export function buildRankTrackingExport(
     ...(showDesktop
       ? [
           row.desktop.position ?? "",
-          csvChange(row.desktop.position, row.desktop.previousPosition),
+          row.desktop.checked === false
+            ? "Unknown"
+            : row.desktop.position === null
+              ? "Not found in returned organic results"
+              : "Ranked",
+          row.desktop.checkedAt ?? "",
+          row.desktop.checked === false
+            ? ""
+            : csvChange(row.desktop.position, row.desktop.previousPosition),
           row.desktop.rankingUrl ?? "",
           row.desktop.serpFeatures.join(", "),
         ]
@@ -219,7 +241,15 @@ export function buildRankTrackingExport(
     ...(showMobile
       ? [
           row.mobile.position ?? "",
-          csvChange(row.mobile.position, row.mobile.previousPosition),
+          row.mobile.checked === false
+            ? "Unknown"
+            : row.mobile.position === null
+              ? "Not found in returned organic results"
+              : "Ranked",
+          row.mobile.checkedAt ?? "",
+          row.mobile.checked === false
+            ? ""
+            : csvChange(row.mobile.position, row.mobile.previousPosition),
           row.mobile.rankingUrl ?? "",
           row.mobile.serpFeatures.join(", "),
         ]

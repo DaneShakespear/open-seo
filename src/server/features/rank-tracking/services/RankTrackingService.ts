@@ -1,3 +1,4 @@
+import { reportedRunStatus } from "../rankReporting";
 import { env } from "cloudflare:workers";
 import {
   customerHasPaidPlan,
@@ -384,11 +385,15 @@ function formatRun(
 ) {
   return {
     id: run.id,
-    status: run.status,
+    status: reportedRunStatus(run),
     keywordsTotal: run.keywordsTotal,
     keywordsChecked: run.keywordsChecked,
     isSubsetRun: run.isSubsetRun,
-    errorMessage: run.errorMessage,
+    errorMessage:
+      run.errorMessage ??
+      (run.status === "completed" && run.keywordsChecked === 0
+        ? "No observations were saved. This historical check has no ranking data."
+        : null),
     startedAt: run.startedAt,
     completedAt: run.completedAt,
     maybeStale: stale?.maybeStale ?? false,
