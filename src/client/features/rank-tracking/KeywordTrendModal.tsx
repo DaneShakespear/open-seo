@@ -92,23 +92,7 @@ export function KeywordTrendModal({
     strokeDasharray: "4 3",
   }));
 
-  const chartData = useMemo(
-    () => buildChartData(points, serpDepth),
-    [points, serpDepth],
-  );
-
-  // Keys ("<ts>:<device>") whose plotted point sits in the bottom band because
-  // the real position was null — so the tooltip can say "Not in top N"
-  // unambiguously even when a genuine position equals serpDepth.
-  const bottomBandKeys = useMemo(() => {
-    const keys = new Set<string>();
-    for (const p of points) {
-      if (p.position === null) {
-        keys.add(`${new Date(p.checkedAt).getTime()}:${p.device}`);
-      }
-    }
-    return keys;
-  }, [points]);
+  const chartData = useMemo(() => buildChartData(points), [points]);
 
   const historyRows = useMemo(() => buildHistoryRows(points), [points]);
 
@@ -117,18 +101,31 @@ export function KeywordTrendModal({
       new Date(r.checkedAt).toISOString(),
       DEVICE_STYLE[r.device].label,
       r.position ?? "",
-      csvChange(r.position, r.previousPosition),
+      r.checked ? "Checked" : "Unknown (missing check)",
+      r.checked ? csvChange(r.position, r.previousPosition) : "",
     ]);
 
   const handleCopy = () => {
-    const headers = ["Date", "Device", "Position", "Change vs previous"];
+    const headers = [
+      "Date",
+      "Device",
+      "Position",
+      "Status",
+      "Change vs previous",
+    ];
     void navigator.clipboard.writeText(buildCsv(headers, exportRows()));
     toast.success("Copied to clipboard");
     captureClientEvent("rank_tracking:keyword_trend_copy");
   };
 
   const handleExport = () => {
-    const headers = ["Date", "Device", "Position", "Change vs previous"];
+    const headers = [
+      "Date",
+      "Device",
+      "Position",
+      "Status",
+      "Change vs previous",
+    ];
     downloadCsv(
       `rank-history-${slugify(target.keyword)}.csv`,
       buildCsv(headers, exportRows()),
@@ -166,18 +163,16 @@ export function KeywordTrendModal({
         <EmptyState count={maxPerDevice} />
       ) : (
         <>
+          <p className="text-xs text-base-content/60">
+            Only observed organic positions are plotted. Gaps have no numeric
+            rank; the history below distinguishes not found from missing checks.
+          </p>
           <RankTrendChart
             data={chartData}
             series={series}
             serpDepth={serpDepth}
-            showBottomBand
             renderTooltip={(label, entries) => (
-              <ChartTooltip
-                label={label}
-                entries={entries}
-                serpDepth={serpDepth}
-                bottomBandKeys={bottomBandKeys}
-              />
+              <ChartTooltip label={label} entries={entries} />
             )}
           />
 
@@ -224,9 +219,13 @@ export function KeywordTrendModal({
                         </td>
                       )}
                       <td>
-                        {r.position === null ? (
+                        {!r.checked ? (
+                          <span className="text-xs text-warning">
+                            Unknown (missing check)
+                          </span>
+                        ) : r.position === null ? (
                           <span className="text-base-content/40 text-xs">
-                            Not in top {serpDepth}
+                            Not found in returned organic results
                           </span>
                         ) : (
                           <span className="font-mono text-sm">
@@ -251,6 +250,7 @@ export function KeywordTrendModal({
                         ) : (
                           <DeviceRankCell
                             result={{
+                              checked: r.checked,
                               position: r.position,
                               previousPosition: r.previousPosition,
                               rankingUrl: null,
@@ -290,13 +290,9 @@ function EmptyState({ count }: { count: number }) {
 function ChartTooltip({
   label,
   entries,
-  serpDepth,
-  bottomBandKeys,
 }: {
   label: number;
   entries: Array<{ dataKey?: string | number; value: number | null }>;
-  serpDepth: number;
-  bottomBandKeys: Set<string>;
 }) {
   return (
     <div className="rounded-md border border-base-300 bg-base-100 px-3 py-2 shadow-sm space-y-0.5">
@@ -312,17 +308,9 @@ function ChartTooltip({
           e.dataKey === "desktop" || e.dataKey === "mobile"
             ? DEVICE_STYLE[e.dataKey].label
             : String(e.dataKey ?? "");
-        const inBottomBand = bottomBandKeys.has(`${label}:${e.dataKey}`);
         return (
           <p key={String(e.dataKey)} className="text-sm font-medium">
-            {device}:{" "}
-            {inBottomBand ? (
-              <span className="text-base-content/60">
-                Not in top {serpDepth}
-              </span>
-            ) : (
-              e.value
-            )}
+            {device}: {e.value}
           </p>
         );
       })}
@@ -343,24 +331,20 @@ function deriveDevices(
 
 interface ChartRow extends Record<string, unknown> {
   checkedAt: number;
-  desktop?: number;
-  mobile?: number;
+  desktop?: number | null;
+  mobile?: number | null;
 }
 
 /**
- * Pivot flat rows into chart rows keyed by checkedAt (ms). A null position is
- * plotted at `serpDepth` so it renders inside the muted bottom band and the
- * line connects down to it (a drop), rather than leaving a silent gap.
+ * Pivot observations by run timestamp. Missing checks and checked-null results
+ * have no numeric rank, so both break the line; history labels distinguish them.
  */
-function buildChartData(
-  points: RankKeywordHistoryPoint[],
-  serpDepth: number,
-): ChartRow[] {
+function buildChartData(points: RankKeywordHistoryPoint[]): ChartRow[] {
   const byTime = new Map<number, ChartRow>();
   for (const p of points) {
     const ts = new Date(p.checkedAt).getTime();
     const row = byTime.get(ts) ?? { checkedAt: ts };
-    row[p.device] = p.position === null ? serpDepth : p.position;
+    row[p.device] = p.checked ? p.position : null;
     byTime.set(ts, row);
   }
   return [...byTime.values()].toSorted((a, b) => a.checkedAt - b.checkedAt);
@@ -371,6 +355,7 @@ interface HistoryRow {
   checkedAt: string;
   position: number | null;
   previousPosition: number | null;
+  checked: boolean;
 }
 
 /**
@@ -385,6 +370,7 @@ function buildHistoryRows(points: RankKeywordHistoryPoint[]): HistoryRow[] {
     const hadPrevious = prevByDevice.has(p.device);
     rows.push({
       device: p.device,
+      checked: p.checked,
       checkedAt: p.checkedAt,
       position: p.position,
       previousPosition: hadPrevious

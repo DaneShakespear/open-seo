@@ -27,6 +27,9 @@ export type RankCheckTriggerResult =
     };
 
 export interface RankTrackingDeviceResult {
+  /** Omitted only by older clients; false means no saved observation. */
+  checked?: boolean;
+  checkedAt?: string | null;
   position: number | null;
   previousPosition: number | null;
   rankingUrl: string | null;

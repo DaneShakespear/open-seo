@@ -1,3 +1,4 @@
+import { reportedRunStatus } from "../rankReporting";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
 import { toSqliteTimestamp } from "@/server/features/rank-tracking/rankTrackingTimestamps";
 import { AppError } from "@/server/lib/errors";
@@ -138,8 +139,12 @@ export async function getLatestResults(
       ? {
           id: latestRun.id,
           lastCheckedAt: latestStartedAt,
-          status: latestRun.status,
-          errorMessage: latestRun.errorMessage,
+          status: reportedRunStatus(latestRun),
+          errorMessage:
+            latestRun.errorMessage ??
+            (latestRun.status === "completed" && latestRun.keywordsChecked === 0
+              ? "No observations were saved. This historical check has no ranking data."
+              : null),
         }
       : null,
   };
@@ -162,6 +167,8 @@ function createEmptyDeviceResult(
   previousPosition: number | null,
 ): RankTrackingDeviceResult {
   return {
+    checked: false,
+    checkedAt: null,
     position: null,
     previousPosition,
     rankingUrl: null,
@@ -174,6 +181,8 @@ function toDeviceResult(
   previousPosition: number | null,
 ): RankTrackingDeviceResult {
   return {
+    checked: true,
+    checkedAt: snapshot.checkedAt,
     position: snapshot.position,
     previousPosition,
     rankingUrl: snapshot.url,

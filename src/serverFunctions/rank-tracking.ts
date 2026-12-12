@@ -1,3 +1,4 @@
+import { toRankConfigTrendPoint } from "@/server/features/rank-tracking/rankReporting";
 import { createServerFn } from "@tanstack/react-start";
 import { waitUntil } from "cloudflare:workers";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
@@ -26,21 +27,26 @@ export interface RankKeywordHistoryPoint {
   device: "desktop" | "mobile";
   checkedAt: string;
   position: number | null;
+  checked: boolean;
 }
 
-interface RankConfigTrendPoint {
+export interface RankConfigTrendPoint {
   runId: string;
   checkedAt: string;
-  top3: number;
-  top4to10: number;
-  top11to20: number;
-  notRanking: number;
+  total: number;
+  expected: number;
+  unknown: number;
+  top3: number | null;
+  top4to10: number | null;
+  top11to20: number | null;
+  notRanking: number | null;
+  beyond20: number | null;
 }
 
 export interface RankPositionMatrixCell {
   runId: string;
   checkedAt: string;
-  trackingKeywordId: string;
+  trackingKeywordId: string | null;
   position: number | null;
 }
 
@@ -291,22 +297,7 @@ export const getRankConfigTrend = createServerFn({ method: "POST" })
       data.device,
       data.sinceDays,
     );
-    // SQLite sum()/count() can return strings; coerce and derive "not ranking"
-    // (position > 20 or null) as the remainder so the buckets cover every kw.
-    return rows.map((row) => {
-      const top3 = Number(row.top3) || 0;
-      const top4to10 = Number(row.top4to10) || 0;
-      const top11to20 = Number(row.top11to20) || 0;
-      const total = Number(row.total) || 0;
-      return {
-        runId: row.runId,
-        checkedAt: row.checkedAt,
-        top3,
-        top4to10,
-        top11to20,
-        notRanking: Math.max(0, total - top3 - top4to10 - top11to20),
-      };
-    });
+    return rows.map(toRankConfigTrendPoint);
   });
 
 export const getRankPositionMatrix = createServerFn({ method: "POST" })

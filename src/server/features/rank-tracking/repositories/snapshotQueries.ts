@@ -9,23 +9,18 @@ import {
   lte,
   max,
   min,
+  or,
+  isNotNull,
   sql,
 } from "drizzle-orm";
 import { db } from "@/db";
-import { rankCheckRuns, rankSnapshots } from "@/db/schema";
+import {
+  rankCheckRuns,
+  rankSnapshots,
+  rankTrackingConfigs,
+  rankTrackingKeywords,
+} from "@/db/schema";
 import { toSqliteTimestamp } from "@/server/features/rank-tracking/rankTrackingTimestamps";
-
-function completedRunIdsForConfig(configId: string) {
-  return db
-    .select({ id: rankCheckRuns.id })
-    .from(rankCheckRuns)
-    .where(
-      and(
-        eq(rankCheckRuns.configId, configId),
-        eq(rankCheckRuns.status, "completed"),
-      ),
-    );
-}
 
 function cutoffTimestamp(sinceDays: number): string {
   return toSqliteTimestamp(
@@ -35,38 +30,74 @@ function cutoffTimestamp(sinceDays: number): string {
 
 /**
  * Flat per-keyword position series across completed runs, ordered oldest first.
- * `null` position = checked but not found within serpDepth (a real event, not a
- * missing check). The client pivots these rows per device.
+ * `checked` distinguishes a saved null (not found in returned organic results)
+ * from a missing observation. Terminal full-run dates remain explicit gaps.
  */
 export async function getKeywordHistory(
   configId: string,
   trackingKeywordId: string,
   sinceDays: number,
 ) {
-  return db
-    .select({
-      device: rankSnapshots.device,
-      checkedAt: rankSnapshots.checkedAt,
-      position: rankSnapshots.position,
-    })
-    .from(rankSnapshots)
-    .where(
-      and(
-        inArray(rankSnapshots.runId, completedRunIdsForConfig(configId)),
-        eq(rankSnapshots.trackingKeywordId, trackingKeywordId),
-        gte(rankSnapshots.checkedAt, cutoffTimestamp(sinceDays)),
-      ),
-    )
-    .orderBy(asc(rankSnapshots.checkedAt));
+  const rows = await Promise.all(
+    (["desktop", "mobile"] as const).map((device) =>
+      db
+        .select({
+          device: sql<"desktop" | "mobile">`${device}`,
+          checkedAt: rankCheckRuns.startedAt,
+          position: rankSnapshots.position,
+          snapshotId: rankSnapshots.id,
+        })
+        .from(rankCheckRuns)
+        .innerJoin(
+          rankTrackingConfigs,
+          eq(rankCheckRuns.configId, rankTrackingConfigs.id),
+        )
+        .innerJoin(
+          rankTrackingKeywords,
+          and(
+            eq(rankTrackingKeywords.configId, rankCheckRuns.configId),
+            eq(rankTrackingKeywords.id, trackingKeywordId),
+          ),
+        )
+        .leftJoin(
+          rankSnapshots,
+          and(
+            eq(rankSnapshots.runId, rankCheckRuns.id),
+            eq(rankSnapshots.trackingKeywordId, trackingKeywordId),
+            eq(rankSnapshots.device, device),
+          ),
+        )
+        .where(
+          and(
+            eq(rankCheckRuns.configId, configId),
+            inArray(rankCheckRuns.status, ["completed", "failed"]),
+            or(
+              eq(rankCheckRuns.isSubsetRun, false),
+              isNotNull(rankSnapshots.id),
+            ),
+            // A saved snapshot remains authoritative after device settings change.
+            or(
+              eq(rankTrackingConfigs.devices, "both"),
+              eq(rankTrackingConfigs.devices, device),
+              isNotNull(rankSnapshots.id),
+            ),
+            gte(rankCheckRuns.startedAt, rankTrackingKeywords.createdAt),
+            gte(rankCheckRuns.startedAt, cutoffTimestamp(sinceDays)),
+          ),
+        )
+        .orderBy(asc(rankCheckRuns.startedAt)),
+    ),
+  );
+  return rows
+    .flat()
+    .map(({ snapshotId, ...row }) => ({
+      ...row,
+      checked: snapshotId !== null,
+    }))
+    .toSorted((a, b) => a.checkedAt.localeCompare(b.checkedAt));
 }
 
-/**
- * Per-run keyword-position distribution for one device, oldest first. Grouped
- * by runId (not checkedAt — snapshots in a run don't share an exact insert
- * time); the run's startedAt is the x-axis timestamp. The buckets are disjoint
- * and cover every tracked keyword: a position past 20, or null (not found in
- * the tracked depth), falls into "not ranking" (derived from `total`).
- */
+/** Per-run observations and expected keyword counts, including empty terminal runs. */
 export async function getConfigTrend(
   configId: string,
   device: "desktop" | "mobile",
@@ -74,25 +105,39 @@ export async function getConfigTrend(
 ) {
   return db
     .select({
-      runId: rankSnapshots.runId,
+      runId: rankCheckRuns.id,
       checkedAt: rankCheckRuns.startedAt,
-      total: count(),
+      expected: rankCheckRuns.keywordsTotal,
+      status: rankCheckRuns.status,
+      total: count(rankSnapshots.id),
       top3: sql<number>`sum(case when ${rankSnapshots.position} between 1 and 3 then 1 else 0 end)`,
       top4to10: sql<number>`sum(case when ${rankSnapshots.position} between 4 and 10 then 1 else 0 end)`,
       top11to20: sql<number>`sum(case when ${rankSnapshots.position} between 11 and 20 then 1 else 0 end)`,
+      notFound: sql<number>`sum(case when ${rankSnapshots.id} is not null and ${rankSnapshots.position} is null then 1 else 0 end)`,
+      beyond20: sql<number>`sum(case when ${rankSnapshots.position} > 20 then 1 else 0 end)`,
     })
-    .from(rankSnapshots)
-    .innerJoin(rankCheckRuns, eq(rankSnapshots.runId, rankCheckRuns.id))
+    .from(rankCheckRuns)
+    .leftJoin(
+      rankSnapshots,
+      and(
+        eq(rankSnapshots.runId, rankCheckRuns.id),
+        eq(rankSnapshots.device, device),
+      ),
+    )
     .where(
       and(
         eq(rankCheckRuns.configId, configId),
-        eq(rankCheckRuns.status, "completed"),
+        inArray(rankCheckRuns.status, ["completed", "failed"]),
         eq(rankCheckRuns.isSubsetRun, false),
-        eq(rankSnapshots.device, device),
-        gte(rankSnapshots.checkedAt, cutoffTimestamp(sinceDays)),
+        gte(rankCheckRuns.startedAt, cutoffTimestamp(sinceDays)),
       ),
     )
-    .groupBy(rankSnapshots.runId, rankCheckRuns.startedAt)
+    .groupBy(
+      rankCheckRuns.id,
+      rankCheckRuns.startedAt,
+      rankCheckRuns.keywordsTotal,
+      rankCheckRuns.status,
+    )
     .orderBy(asc(rankCheckRuns.startedAt));
 }
 
@@ -112,7 +157,7 @@ export async function getPositionMatrix(
     .where(
       and(
         eq(rankCheckRuns.configId, configId),
-        eq(rankCheckRuns.status, "completed"),
+        inArray(rankCheckRuns.status, ["completed", "failed"]),
         eq(rankCheckRuns.isSubsetRun, false),
       ),
     )
@@ -121,19 +166,20 @@ export async function getPositionMatrix(
 
   return db
     .select({
-      runId: rankSnapshots.runId,
+      runId: rankCheckRuns.id,
       checkedAt: rankCheckRuns.startedAt,
       trackingKeywordId: rankSnapshots.trackingKeywordId,
       position: rankSnapshots.position,
     })
-    .from(rankSnapshots)
-    .innerJoin(rankCheckRuns, eq(rankSnapshots.runId, rankCheckRuns.id))
-    .where(
+    .from(rankCheckRuns)
+    .leftJoin(
+      rankSnapshots,
       and(
-        inArray(rankSnapshots.runId, recentRunIds),
+        eq(rankSnapshots.runId, rankCheckRuns.id),
         eq(rankSnapshots.device, device),
       ),
     )
+    .where(inArray(rankCheckRuns.id, recentRunIds))
     .orderBy(asc(rankCheckRuns.startedAt));
 }
 
