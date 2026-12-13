@@ -1,10 +1,11 @@
+import type * as SnapshotQueriesModule from "./snapshotQueries";
 import { createClient, type Client } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { toRankConfigTrendPoint } from "../rankReporting";
 vi.mock("cloudflare:workers", () => ({ env: { DATABASE_PROVIDER: "d1" } }));
 let client: Client;
-let queries: typeof import("./snapshotQueries");
+let queries: typeof SnapshotQueriesModule;
 beforeAll(async () => {
   client = createClient({ url: "file::memory:" });
   vi.doMock("@/db", () => ({ db: drizzle(client) }));
@@ -16,6 +17,7 @@ beforeAll(async () => {
     INSERT INTO rank_tracking_configs VALUES ('cfg', 'both');
     INSERT INTO rank_tracking_keywords VALUES ('kw', 'cfg', '2026-01-01 00:00:00');
     INSERT INTO rank_check_runs VALUES
+      ('imported', 'cfg', 'completed', 1, 0, '2025-12-25 00:00:00'),
       ('before', 'cfg', 'completed', 1, 0, '2026-10-08 00:00:00'),
       ('legacy-empty', 'cfg', 'completed', 1, 0, '2026-10-15 00:00:00'),
       ('failed', 'cfg', 'failed', 1, 0, '2026-10-22 00:00:00'),
@@ -23,6 +25,7 @@ beforeAll(async () => {
       ('subset', 'cfg', 'completed', 1, 1, '2026-11-18 00:00:00'),
       ('other', 'other', 'completed', 1, 0, '2026-11-19 00:00:00');
     INSERT INTO rank_snapshots VALUES
+      (0, 'imported', 'kw', 'desktop', 6, '2025-12-25 00:01:00'),
       (1, 'before', 'kw', 'desktop', 3, '2026-10-08 00:01:00'),
       (2, 'after', 'kw', 'desktop', NULL, '2026-11-17 00:01:00'),
       (3, 'subset', 'kw', 'desktop', 2, '2026-11-18 00:01:00'),
@@ -37,13 +40,14 @@ describe("rank reporting SQL", () => {
       toRankConfigTrendPoint,
     );
     expect(rows.map((r) => r.runId)).toEqual([
+      "imported",
       "before",
       "legacy-empty",
       "failed",
       "after",
     ]);
-    expect(rows.map((r) => r.top3)).toEqual([1, null, null, 0]);
-    expect(rows.map((r) => r.notRanking)).toEqual([0, null, null, 1]);
+    expect(rows.map((r) => r.top3)).toEqual([0, 1, null, null, 0]);
+    expect(rows.map((r) => r.notRanking)).toEqual([0, 0, null, null, 1]);
   });
   it("keeps empty history columns, including the completely missing device", async () => {
     const desktop = await queries.getPositionMatrix("cfg", "desktop", 3);
@@ -68,6 +72,7 @@ describe("rank reporting SQL", () => {
         .filter((r) => r.device === "desktop")
         .map((r) => [r.position, r.checked]),
     ).toEqual([
+      [6, true],
       [3, true],
       [null, false],
       [null, false],
