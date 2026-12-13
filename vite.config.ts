@@ -38,6 +38,10 @@ export default defineConfig(({ mode }) => {
       allowedHosts,
       port,
     },
+    environments: {
+      // Workers must parse and initialize within the platform startup budget.
+      ssr: { build: { minify: "esbuild" } },
+    },
     build: {
       sourcemap: emitSourcemaps,
       outDir: emitSourcemaps ? "dist-sourcemaps" : "dist",

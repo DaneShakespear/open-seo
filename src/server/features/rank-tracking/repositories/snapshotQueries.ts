@@ -81,7 +81,11 @@ export async function getKeywordHistory(
               eq(rankTrackingConfigs.devices, device),
               isNotNull(rankSnapshots.id),
             ),
-            gte(rankCheckRuns.startedAt, rankTrackingKeywords.createdAt),
+            // Imported observations may predate keyword creation in this app.
+            or(
+              isNotNull(rankSnapshots.id),
+              gte(rankCheckRuns.startedAt, rankTrackingKeywords.createdAt),
+            ),
             gte(rankCheckRuns.startedAt, cutoffTimestamp(sinceDays)),
           ),
         )
