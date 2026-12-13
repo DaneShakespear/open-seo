@@ -195,6 +195,7 @@ export function RankTrackingOverview({
                     key={b.key}
                     type="linear"
                     connectNulls={false}
+                    dot={{ r: 2 }}
                     dataKey={b.key}
                     name={b.label}
                     stackId="positions"
