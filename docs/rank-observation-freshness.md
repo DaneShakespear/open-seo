@@ -27,4 +27,10 @@ Production example at diagnosis: TSB December 15 run saved 182/218 device result
 
 Two new regression cases failed against the previous implementation and passed after repair. The complete suite passes 1,151 tests in 139 files with two workers. Type check, scoped type-aware lint and selfhost build passed. Initial unrestricted full-suite concurrency caused four unrelated import/hook timeouts; all passed in bounded reruns. Two MCP fixture failures were corrected to assert the new coverage/status/date contract.
 
-Deployment and live acceptance remain to be recorded after execution. Require a Worker-only canonical Alchemy plan; preserve Access, bindings and existing rank history. Verify live TSB coverage and earlier labels through authenticated UI and self-hosted MCP, plus unchanged complete Kre8 behavior. No new paid rank check is needed.
+Deployed December 15, 2026 Pacific as Worker `54b04aeb-1ff9-432c-a09a-eb33bbfdba81`, 100%. Canonical Alchemy plan: one Worker update, eight unchanged resources. The 39 bindings and existing Access policies match baseline. All 55,313 stored observations retain the same per-config counts, ID sums, position sums, null counts and maximum IDs; no history write was performed.
+
+Live TSB UI on both devices shows 182/218 device results and explicit Earlier check labels/dates. Self-hosted MCP verifies 36 earlier observations. Complete Kre8 run reports 86/86 with zero earlier observations. All 16 sampled raw already-purchased provider results agree with their exact D1 positions, including checked-null results. No new paid check, schedule/location/depth change or website edit.
+
+The native CSV download control was clicked. Its browser event waiter stalled and lost the REPL continuation, so inspection of a saved downloaded file is not claimed. Export status/date and blank historical-change fields passed regression tests. The UI screenshot was inspected and emitted inline; no saved screenshot artifact is claimed.
+
+Detailed operational receipt, final GSC comparisons and raw reconciliation: `/Users/daneshakespear/Workspace/Lux Limo/SEO/evidence/2026-12-15-ranking-diagnosis/RESULT.json`.
