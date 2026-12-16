@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import { Loader2 } from "lucide-react";
 import type { RankPositionMatrixCell } from "@/serverFunctions/rank-tracking";
+import type { RankSnapshotOutcome } from "@/types/schemas/rank-tracking";
+import { absentRankLabel } from "./rankDisplay";
 
 /**
  * "By date" view: keyword rows × recent check columns, each cell the position
@@ -11,10 +13,12 @@ export function RankTrackingHistoryMatrix({
   cells,
   isLoading,
   keywords,
+  serpDepth,
 }: {
   cells: RankPositionMatrixCell[];
   isLoading: boolean;
   keywords: { trackingKeywordId: string; keyword: string }[];
+  serpDepth: number;
 }) {
   const { runs, cellByKeyword } = useMemo(() => buildMatrix(cells), [cells]);
 
@@ -61,12 +65,16 @@ export function RankTrackingHistoryMatrix({
                   {kw.keyword}
                 </td>
                 {runs.map((r, i) => {
-                  const position = byRun?.get(r.runId) ?? null;
+                  const cell = byRun?.get(r.runId) ?? null;
                   const previous =
                     i > 0 ? (byRun?.get(runs[i - 1].runId) ?? null) : undefined;
                   return (
                     <td key={r.runId} className="text-right">
-                      <MatrixCell position={position} previous={previous} />
+                      <MatrixCell
+                        cell={cell}
+                        previous={previous}
+                        serpDepth={serpDepth}
+                      />
                     </td>
                   );
                 })}
@@ -80,19 +88,40 @@ export function RankTrackingHistoryMatrix({
 }
 
 function MatrixCell({
-  position,
+  cell,
   previous,
+  serpDepth,
 }: {
-  position: number | null;
-  previous: number | null | undefined;
+  cell: { position: number | null; outcome: RankSnapshotOutcome } | null;
+  previous:
+    | { position: number | null; outcome: RankSnapshotOutcome }
+    | null
+    | undefined;
+  serpDepth: number;
 }) {
-  if (position === null) {
-    return <span className="text-base-content/30">—</span>;
+  if (!cell || cell.outcome === "unknown" || cell.outcome === "unverified") {
+    return (
+      <span className="text-base-content/50 text-xs">
+        {cell ? absentRankLabel(cell.outcome, serpDepth) : "—"}
+      </span>
+    );
   }
+  if (cell.position === null || cell.outcome === "not_ranking") {
+    return (
+      <span
+        className="text-base-content/40 text-xs"
+        title={absentRankLabel("not_ranking", serpDepth)}
+      >
+        {absentRankLabel("not_ranking", serpDepth)}
+      </span>
+    );
+  }
+  const position = cell.position;
   // Only show a change arrow when both checks ranked (no subtracting through a
   // null, matching the rest of the rank-tracking UI).
-  const change =
-    previous != null && previous !== undefined ? previous - position : null;
+  const previousPosition =
+    previous?.outcome === "ranked" ? previous.position : null;
+  const change = previousPosition != null ? previousPosition - position : null;
   return (
     <span className="inline-flex items-center justify-end gap-1 font-mono text-xs">
       <span>{position}</span>
@@ -118,10 +147,16 @@ export function countMatrixRuns(cells: RankPositionMatrixCell[]): number {
 
 function buildMatrix(cells: RankPositionMatrixCell[]): {
   runs: MatrixRun[];
-  cellByKeyword: Map<string, Map<string, number | null>>;
+  cellByKeyword: Map<
+    string,
+    Map<string, { position: number | null; outcome: RankSnapshotOutcome }>
+  >;
 } {
   const runMap = new Map<string, string>(); // runId -> checkedAt
-  const cellByKeyword = new Map<string, Map<string, number | null>>();
+  const cellByKeyword = new Map<
+    string,
+    Map<string, { position: number | null; outcome: RankSnapshotOutcome }>
+  >();
   for (const c of cells) {
     runMap.set(c.runId, c.checkedAt);
     let byRun = cellByKeyword.get(c.trackingKeywordId);
@@ -129,7 +164,7 @@ function buildMatrix(cells: RankPositionMatrixCell[]): {
       byRun = new Map();
       cellByKeyword.set(c.trackingKeywordId, byRun);
     }
-    byRun.set(c.runId, c.position);
+    byRun.set(c.runId, { position: c.position, outcome: c.outcome });
   }
   const runs = [...runMap.entries()]
     .map(([runId, checkedAt]) => ({ runId, checkedAt }))

@@ -18,6 +18,17 @@ import {
   type DataforseoApiResponse,
 } from "@/server/lib/dataforseo/envelope";
 import { AppError } from "@/server/lib/errors";
+import {
+  matchRankedSerp,
+  type RankMatchOutcome,
+} from "@/server/lib/dataforseo/rankMatch";
+
+/**
+ * DataForSEO caps a live `resolve_goto_urls` call at 260s. The shared SERP
+ * client times out at 60s, which would abort the resolver, so rank-check live
+ * calls get their own budget. Interactive SERP reads stay on the short client.
+ */
+const RESOLVE_GOTO_LIVE_TIMEOUT_MS = 270_000;
 
 const classifyRankCheckBillingError = createDataforseoBillingClassifier({
   pathPrefix: "/serp/",
@@ -35,8 +46,9 @@ function clampSerpDepth(depth: number): number {
  * `find_targets_in` only applies together with it. DataForSEO rejects both,
  * so rank checks crawl the requested depth and match the domain locally.
  */
-function withoutRetiredSerpParams<T extends { toJSON(data?: object): object }>(
+function prepareOrganicRequest<T extends { toJSON(data?: object): object }>(
   request: T,
+  options?: { resolveGotoUrls?: boolean },
 ): T {
   const serialize = request.toJSON.bind(request);
   request.toJSON = (data?: object) => {
@@ -46,6 +58,9 @@ function withoutRetiredSerpParams<T extends { toJSON(data?: object): object }>(
     }
     delete body.stop_crawl_on_match;
     delete body.find_targets_in;
+    // The installed client has no field for this. Set it on the serialized
+    // body so Live and queued posts ask DataForSEO to follow goto redirects.
+    if (options?.resolveGotoUrls) body.resolve_goto_urls = true;
     return body;
   };
   return request;
@@ -96,7 +111,7 @@ export async function fetchLiveSerp(input: {
   languageCode: string;
 }): Promise<DataforseoApiResponse<SerpLiveItem[]>> {
   const response = await billedSerpApi().googleOrganicLiveAdvanced([
-    withoutRetiredSerpParams(
+    prepareOrganicRequest(
       new SerpGoogleOrganicLiveAdvancedRequestInfo({
         keyword: input.keyword,
         location_code: input.locationCode,
@@ -124,49 +139,21 @@ export interface RankCheckResult {
   position: number | null;
   url: string | null;
   serpFeatures: string[];
-}
-
-function matchesTargetDomain(host: string, target: string): boolean {
-  return host === target || host.endsWith(`.${target}`);
-}
-
-function hostnameOf(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
+  /**
+   * ranked: organic position for the tracked domain.
+   * not_ranking: every organic result was readable and none was the domain.
+   * unverified: a completed SERP still had an opaque Google wrapper (or an
+   * organic row with no host), so a miss cannot be confirmed.
+   * Transport and task failures are not this field — those stay a failed task.
+   */
+  outcome: RankMatchOutcome;
 }
 
 function buildRankCheckResult(
   input: { keywordId: string; keyword: string; targetDomain: string },
   items: SerpLiveItem[],
 ): RankCheckResult {
-  const target = input.targetDomain.toLowerCase();
-  // Organic items only: a paid or PAA mention of the domain is not a ranking.
-  // Google's goto redirects can leave `domain` as google.com while the
-  // resolved `url` carries the destination, so check that hostname too.
-  const organicMatch = items.find((item) => {
-    if (item.type !== "organic") return false;
-    const domain = item.domain?.toLowerCase();
-    if (domain != null && matchesTargetDomain(domain, target)) return true;
-    const host = hostnameOf(item.url);
-    return host != null && matchesTargetDomain(host, target);
-  });
-
-  return {
-    keywordId: input.keywordId,
-    keyword: input.keyword,
-    // rank_group = position among organic results only (what users count as
-    // "my ranking"). rank_absolute would also count SERP features (local
-    // pack, PAA, AI overviews) and reads as worse than what users see.
-    position: organicMatch
-      ? (organicMatch.rank_group ?? organicMatch.rank_absolute ?? null)
-      : null,
-    url: organicMatch?.url ?? null,
-    serpFeatures: [...new Set(items.map((item) => item.type).filter(Boolean))],
-  };
+  return matchRankedSerp(input, items);
 }
 
 export async function fetchRankCheckSerp(input: {
@@ -185,8 +172,9 @@ export async function fetchRankCheckSerp(input: {
     : { location_code: input.locationCode };
   const response = await billedSerpApi(
     classifyRankCheckBillingError,
+    RESOLVE_GOTO_LIVE_TIMEOUT_MS,
   ).googleOrganicLiveAdvanced([
-    withoutRetiredSerpParams(
+    prepareOrganicRequest(
       new SerpGoogleOrganicLiveAdvancedRequestInfo({
         keyword: input.keyword,
         ...locationParams,
@@ -195,6 +183,7 @@ export async function fetchRankCheckSerp(input: {
         os: input.device === "desktop" ? "windows" : "android",
         depth,
       }),
+      { resolveGotoUrls: true },
     ),
   ]);
 
@@ -256,7 +245,7 @@ export async function postRankCheckTasks(input: {
     classifyRankCheckBillingError,
   ).googleOrganicTaskPost(
     input.tasks.map((task) =>
-      withoutRetiredSerpParams(
+      prepareOrganicRequest(
         new SerpGoogleOrganicTaskPostRequestInfo({
           keyword: task.keyword,
           ...locationParams,
@@ -268,6 +257,10 @@ export async function postRankCheckTasks(input: {
           // DataForSEO task id back to our keyword without relying on order.
           tag: `${task.keywordId}:${task.device}`,
         }),
+        // Normal-priority queued tasks default this to true. Set it anyway so
+        // a later priority change cannot silently stop unwrapping goto URLs.
+        // Resolution happens while the task waits in the queue, not at post.
+        { resolveGotoUrls: true },
       ),
     ),
   );

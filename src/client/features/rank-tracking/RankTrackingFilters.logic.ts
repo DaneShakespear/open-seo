@@ -1,6 +1,7 @@
 import { LOCATIONS } from "@/client/features/keywords/locations";
 import { devicesLabel } from "@/shared/rank-tracking";
 import type {
+  RankSnapshotOutcome,
   RankTrackingConfig,
   RankTrackingRow,
 } from "@/types/schemas/rank-tracking";
@@ -146,6 +147,7 @@ export function applyFilters(
         row.desktop.position,
         filters.minDesktopPos,
         filters.maxDesktopPos,
+        row.desktop.outcome,
       )
     )
       return false;
@@ -155,6 +157,7 @@ export function applyFilters(
         row.mobile.position,
         filters.minMobilePos,
         filters.maxMobilePos,
+        row.mobile.outcome,
       )
     )
       return false;
@@ -188,13 +191,22 @@ export function matchesPositionFilter(
   position: number | null,
   minValue: string,
   maxValue: string,
+  outcome: RankSnapshotOutcome = position == null ? "not_ranking" : "ranked",
 ): boolean {
   if (!minValue && !maxValue) return true;
 
   const max = maxValue === "" ? Infinity : Number(maxValue);
-  if (max === 0) return position === null;
+  // Max 0 is the "not ranking" filter: confirmed misses only.
+  if (max === 0) return outcome === "not_ranking";
 
-  if (position === null) return false;
+  if (
+    position == null ||
+    outcome === "unverified" ||
+    outcome === "unknown" ||
+    outcome === "not_ranking"
+  ) {
+    return false;
+  }
 
   const min = minValue === "" ? 0 : Number(minValue);
   return position >= min && position <= max;

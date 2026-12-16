@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { RankTrackingRow } from "@/types/schemas/rank-tracking";
+import type {
+  RankSnapshotOutcome,
+  RankTrackingRow,
+} from "@/types/schemas/rank-tracking";
 import {
   applyDomainListFilters,
   applyFilters,
@@ -36,18 +39,21 @@ function makeRow(
     searchVolume: metrics.volume ?? null,
     keywordDifficulty: metrics.kd ?? null,
     cpc: metrics.cpc ?? null,
-    desktop: {
-      position: desktopPosition,
-      previousPosition: null,
-      rankingUrl: null,
-      serpFeatures: [],
-    },
-    mobile: {
-      position: mobilePosition,
-      previousPosition: null,
-      rankingUrl: null,
-      serpFeatures: [],
-    },
+    desktop: deviceResult(desktopPosition),
+    mobile: deviceResult(mobilePosition),
+  };
+}
+
+function deviceResult(position: number | null): RankTrackingRow["desktop"] {
+  const outcome: RankSnapshotOutcome =
+    position == null ? "not_ranking" : "ranked";
+  return {
+    position,
+    previousPosition: null,
+    rankingUrl: null,
+    serpFeatures: [],
+    outcome,
+    previousOutcome: "unknown",
   };
 }
 
@@ -81,6 +87,12 @@ describe("matchesPositionFilter", () => {
     expect(matchesPositionFilter(4, "1", "10")).toBe(true);
     expect(matchesPositionFilter(11, "1", "10")).toBe(false);
     expect(matchesPositionFilter(null, "1", "10")).toBe(false);
+  });
+
+  it("does not treat unverified or unknown checks as not ranking", () => {
+    expect(matchesPositionFilter(null, "", "0", "unverified")).toBe(false);
+    expect(matchesPositionFilter(null, "", "0", "unknown")).toBe(false);
+    expect(matchesPositionFilter(null, "", "0", "not_ranking")).toBe(true);
   });
 });
 

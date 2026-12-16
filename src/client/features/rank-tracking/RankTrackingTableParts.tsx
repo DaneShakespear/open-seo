@@ -5,9 +5,11 @@ import { exportTableToSheets } from "@/client/lib/exportToSheets";
 import { captureClientEvent } from "@/client/lib/posthog";
 import { formatLocationLabel } from "@/shared/keyword-locations";
 import type {
+  RankSnapshotOutcome,
   RankTrackingDeviceResult,
   RankTrackingRow,
 } from "@/types/schemas/rank-tracking";
+import { absentRankLabel } from "./rankDisplay";
 
 const FEATURE_SHORT_LABELS: Record<string, string> = {
   featured_snippet: "FS",
@@ -55,18 +57,27 @@ export function SerpFeatureTags({ features }: { features: string[] }) {
 
 export function DeviceRankCell({
   result,
+  serpDepth,
 }: {
   result: RankTrackingDeviceResult;
+  serpDepth?: number;
 }) {
-  const { position, previousPosition } = result;
+  const { position, previousPosition, outcome, previousOutcome } = result;
 
-  // Nothing at all
-  if (position === null && previousPosition === null) {
-    return <span className="text-base-content/40">-</span>;
+  if (outcome === "unverified" || outcome === "unknown") {
+    return (
+      <span className="text-xs text-base-content/60">
+        {absentRankLabel(outcome, serpDepth ?? 0)}
+      </span>
+    );
   }
 
-  // Was ranking, now lost
-  if (position === null && previousPosition !== null) {
+  // Confirmed miss. "lost" only when the previous check was a real rank.
+  if (
+    position === null &&
+    previousPosition !== null &&
+    previousOutcome === "ranked"
+  ) {
     return (
       <span className="inline-flex items-center gap-1.5">
         <span className="font-mono text-xs text-base-content/40 w-6 text-right">
@@ -80,13 +91,21 @@ export function DeviceRankCell({
     );
   }
 
+  if (position === null) {
+    return (
+      <span className="text-base-content/40 text-xs">
+        {serpDepth ? absentRankLabel("not_ranking", serpDepth) : "-"}
+      </span>
+    );
+  }
+
   // First check — no previous data
   if (previousPosition === null) {
     return <span className="font-mono">{position}</span>;
   }
 
   // Both exist — show old → new with colored badge
-  const change = previousPosition - position!;
+  const change = previousPosition - position;
   let badgeClass = "bg-base-200 text-base-content";
   if (change > 0) badgeClass = "bg-success/20 text-success";
   if (change < 0) badgeClass = "bg-warning/20 text-warning";
@@ -164,7 +183,10 @@ export function CpcCell({ value }: { value: number | null }) {
 export function csvChange(
   current: number | null,
   previous: number | null,
+  outcome: RankSnapshotOutcome = current == null ? "not_ranking" : "ranked",
 ): number | string {
+  if (outcome === "unverified") return "unverified";
+  if (outcome === "unknown") return "unknown";
   if (previous === null) return current !== null ? "new" : "";
   if (current === null) return "lost";
   return previous - current;
@@ -211,7 +233,11 @@ export function buildRankTrackingExport(
     ...(showDesktop
       ? [
           row.desktop.position ?? "",
-          csvChange(row.desktop.position, row.desktop.previousPosition),
+          csvChange(
+            row.desktop.position,
+            row.desktop.previousPosition,
+            row.desktop.outcome,
+          ),
           row.desktop.rankingUrl ?? "",
           row.desktop.serpFeatures.join(", "),
         ]
@@ -219,7 +245,11 @@ export function buildRankTrackingExport(
     ...(showMobile
       ? [
           row.mobile.position ?? "",
-          csvChange(row.mobile.position, row.mobile.previousPosition),
+          csvChange(
+            row.mobile.position,
+            row.mobile.previousPosition,
+            row.mobile.outcome,
+          ),
           row.mobile.rankingUrl ?? "",
           row.mobile.serpFeatures.join(", "),
         ]

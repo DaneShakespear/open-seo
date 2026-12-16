@@ -1,0 +1,1 @@
+ALTER TABLE `rank_snapshots` ADD `outcome` text;

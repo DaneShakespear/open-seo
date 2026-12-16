@@ -15,6 +15,7 @@ import {
   TrendRangeToggle,
   type TrendSeries,
 } from "./RankTrackingTrendChart";
+import { absentRankLabel, chartRankValue } from "./rankDisplay";
 
 const DEVICE_STYLE: Record<
   "desktop" | "mobile",
@@ -97,13 +98,12 @@ export function KeywordTrendModal({
     [points, serpDepth],
   );
 
-  // Keys ("<ts>:<device>") whose plotted point sits in the bottom band because
-  // the real position was null — so the tooltip can say "Not in top N"
-  // unambiguously even when a genuine position equals serpDepth.
+  // Keys ("<ts>:<device>") plotted in the bottom band because the check was a
+  // confirmed miss. Unverified and unknown points are gaps, not that band.
   const bottomBandKeys = useMemo(() => {
     const keys = new Set<string>();
     for (const p of points) {
-      if (p.position === null) {
+      if (p.outcome === "not_ranking") {
         keys.add(`${new Date(p.checkedAt).getTime()}:${p.device}`);
       }
     }
@@ -117,7 +117,7 @@ export function KeywordTrendModal({
       new Date(r.checkedAt).toISOString(),
       DEVICE_STYLE[r.device].label,
       r.position ?? "",
-      csvChange(r.position, r.previousPosition),
+      csvChange(r.position, r.previousPosition, r.outcome),
     ]);
 
   const handleCopy = () => {
@@ -212,7 +212,9 @@ export function KeywordTrendModal({
                   // centered neutral pill so it doesn't look like a stray number
                   // next to the "before → after" rows.
                   const noPrevious =
-                    r.position !== null && r.previousPosition === null;
+                    r.outcome === "ranked" &&
+                    r.position !== null &&
+                    r.previousOutcome !== "ranked";
                   return (
                     <tr key={`${r.device}-${r.checkedAt}-${idx}`}>
                       <td className="whitespace-nowrap text-xs">
@@ -224,13 +226,13 @@ export function KeywordTrendModal({
                         </td>
                       )}
                       <td>
-                        {r.position === null ? (
-                          <span className="text-base-content/40 text-xs">
-                            Not in top {serpDepth}
-                          </span>
-                        ) : (
+                        {r.outcome === "ranked" && r.position != null ? (
                           <span className="font-mono text-sm">
                             {r.position}
+                          </span>
+                        ) : (
+                          <span className="text-base-content/40 text-xs">
+                            {absentRankLabel(r.outcome, serpDepth)}
                           </span>
                         )}
                       </td>
@@ -250,11 +252,14 @@ export function KeywordTrendModal({
                           </span>
                         ) : (
                           <DeviceRankCell
+                            serpDepth={serpDepth}
                             result={{
                               position: r.position,
                               previousPosition: r.previousPosition,
                               rankingUrl: null,
                               serpFeatures: [],
+                              outcome: r.outcome,
+                              previousOutcome: r.previousOutcome,
                             }}
                           />
                         )}
@@ -343,14 +348,14 @@ function deriveDevices(
 
 interface ChartRow extends Record<string, unknown> {
   checkedAt: number;
-  desktop?: number;
-  mobile?: number;
+  desktop?: number | null;
+  mobile?: number | null;
 }
 
 /**
- * Pivot flat rows into chart rows keyed by checkedAt (ms). A null position is
- * plotted at `serpDepth` so it renders inside the muted bottom band and the
- * line connects down to it (a drop), rather than leaving a silent gap.
+ * Pivot flat rows into chart rows keyed by checkedAt (ms). A confirmed miss is
+ * plotted at `serpDepth` so it sits in the bottom band. Unverified and unknown
+ * checks are null so the line breaks instead of reading as a miss.
  */
 function buildChartData(
   points: RankKeywordHistoryPoint[],
@@ -360,7 +365,7 @@ function buildChartData(
   for (const p of points) {
     const ts = new Date(p.checkedAt).getTime();
     const row = byTime.get(ts) ?? { checkedAt: ts };
-    row[p.device] = p.position === null ? serpDepth : p.position;
+    row[p.device] = chartRankValue(p.position, p.outcome, serpDepth);
     byTime.set(ts, row);
   }
   return [...byTime.values()].toSorted((a, b) => a.checkedAt - b.checkedAt);
@@ -371,6 +376,8 @@ interface HistoryRow {
   checkedAt: string;
   position: number | null;
   previousPosition: number | null;
+  outcome: RankKeywordHistoryPoint["outcome"];
+  previousOutcome: RankKeywordHistoryPoint["outcome"];
 }
 
 /**
@@ -378,20 +385,23 @@ interface HistoryRow {
  * same device, so the Δ column can reuse DeviceRankCell's 4-case logic.
  */
 function buildHistoryRows(points: RankKeywordHistoryPoint[]): HistoryRow[] {
-  const prevByDevice = new Map<"desktop" | "mobile", number | null>();
+  const prevByDevice = new Map<
+    "desktop" | "mobile",
+    { position: number | null; outcome: RankKeywordHistoryPoint["outcome"] }
+  >();
   const rows: HistoryRow[] = [];
   // points are oldest-first; walk forward to capture the prior position.
   for (const p of points) {
-    const hadPrevious = prevByDevice.has(p.device);
+    const previous = prevByDevice.get(p.device);
     rows.push({
       device: p.device,
       checkedAt: p.checkedAt,
       position: p.position,
-      previousPosition: hadPrevious
-        ? (prevByDevice.get(p.device) ?? null)
-        : null,
+      previousPosition: previous?.position ?? null,
+      outcome: p.outcome,
+      previousOutcome: previous?.outcome ?? "unknown",
     });
-    prevByDevice.set(p.device, p.position);
+    prevByDevice.set(p.device, { position: p.position, outcome: p.outcome });
   }
   return rows.toReversed();
 }

@@ -6,6 +6,7 @@ import { getLatestResults } from "@/server/features/rank-tracking/services/rankT
 import { AppError, asAppError } from "@/server/lib/errors";
 import { captureServerEvent } from "@/server/lib/posthog";
 import { requireProjectContext } from "@/serverFunctions/middleware";
+import { readRankOutcome } from "@/shared/rankOutcome";
 import {
   getConfigsSchema,
   createConfigSchema,
@@ -20,12 +21,14 @@ import {
   getKeywordHistorySchema,
   getConfigTrendSchema,
   getPositionMatrixSchema,
+  type RankSnapshotOutcome,
 } from "@/types/schemas/rank-tracking";
 
 export interface RankKeywordHistoryPoint {
   device: "desktop" | "mobile";
   checkedAt: string;
   position: number | null;
+  outcome: RankSnapshotOutcome;
 }
 
 interface RankConfigTrendPoint {
@@ -34,7 +37,10 @@ interface RankConfigTrendPoint {
   top3: number;
   top4to10: number;
   top11to20: number;
+  rankedDeeper: number;
   notRanking: number;
+  unverified: number;
+  unknown: number;
 }
 
 export interface RankPositionMatrixCell {
@@ -42,6 +48,7 @@ export interface RankPositionMatrixCell {
   checkedAt: string;
   trackingKeywordId: string;
   position: number | null;
+  outcome: RankSnapshotOutcome;
 }
 
 async function requireConfig(configId: string, projectId: string) {
@@ -274,11 +281,17 @@ export const getRankKeywordHistory = createServerFn({ method: "POST" })
   .validator(getKeywordHistorySchema)
   .handler(async ({ data, context }): Promise<RankKeywordHistoryPoint[]> => {
     await requireConfig(data.configId, context.projectId);
-    return RankTrackingRepository.getKeywordHistory(
+    const rows = await RankTrackingRepository.getKeywordHistory(
       data.configId,
       data.trackingKeywordId,
       data.sinceDays,
     );
+    return rows.map((row) => ({
+      device: row.device,
+      checkedAt: row.checkedAt,
+      position: row.position,
+      outcome: readRankOutcome(row.outcome, row.position),
+    }));
   });
 
 export const getRankConfigTrend = createServerFn({ method: "POST" })
@@ -291,22 +304,19 @@ export const getRankConfigTrend = createServerFn({ method: "POST" })
       data.device,
       data.sinceDays,
     );
-    // SQLite sum()/count() can return strings; coerce and derive "not ranking"
-    // (position > 20 or null) as the remainder so the buckets cover every kw.
-    return rows.map((row) => {
-      const top3 = Number(row.top3) || 0;
-      const top4to10 = Number(row.top4to10) || 0;
-      const top11to20 = Number(row.top11to20) || 0;
-      const total = Number(row.total) || 0;
-      return {
-        runId: row.runId,
-        checkedAt: row.checkedAt,
-        top3,
-        top4to10,
-        top11to20,
-        notRanking: Math.max(0, total - top3 - top4to10 - top11to20),
-      };
-    });
+    // SQLite sum()/count() can return strings. Each bucket is counted in SQL
+    // so a null position is not folded into "not ranking".
+    return rows.map((row) => ({
+      runId: row.runId,
+      checkedAt: row.checkedAt,
+      top3: Number(row.top3) || 0,
+      top4to10: Number(row.top4to10) || 0,
+      top11to20: Number(row.top11to20) || 0,
+      rankedDeeper: Number(row.rankedDeeper) || 0,
+      notRanking: Number(row.notRanking) || 0,
+      unverified: Number(row.unverified) || 0,
+      unknown: Number(row.unknown) || 0,
+    }));
   });
 
 export const getRankPositionMatrix = createServerFn({ method: "POST" })
@@ -314,9 +324,16 @@ export const getRankPositionMatrix = createServerFn({ method: "POST" })
   .validator(getPositionMatrixSchema)
   .handler(async ({ data, context }): Promise<RankPositionMatrixCell[]> => {
     await requireConfig(data.configId, context.projectId);
-    return RankTrackingRepository.getPositionMatrix(
+    const cells = await RankTrackingRepository.getPositionMatrix(
       data.configId,
       data.device,
       data.runLimit,
     );
+    return cells.map((cell) => ({
+      runId: cell.runId,
+      checkedAt: cell.checkedAt,
+      trackingKeywordId: cell.trackingKeywordId,
+      position: cell.position,
+      outcome: readRankOutcome(cell.outcome, cell.position),
+    }));
   });

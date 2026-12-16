@@ -30,8 +30,12 @@ type RankCheckMethod = "live" | "queued";
 /** How many keywords are checked per batch */
 export const KEYWORDS_PER_BATCH = 10;
 
-/** Approximate seconds per batch */
-export const SECONDS_PER_BATCH = 6;
+/**
+ * Approximate seconds for one live batch. `resolve_goto_urls` adds about 40s
+ * per call (DataForSEO caps the call at 260s). Calls in a batch run together,
+ * so this is wall time for the batch, not per keyword.
+ */
+export const SECONDS_PER_BATCH = 50;
 
 /** Soft application limit for keywords per rank tracking config */
 export const MAX_KEYWORDS_PER_CONFIG = 1000;

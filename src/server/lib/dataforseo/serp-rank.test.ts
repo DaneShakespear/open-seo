@@ -5,6 +5,7 @@ vi.mock("@/server/lib/runtime-env", () => ({
 }));
 
 import {
+  fetchLiveSerp,
   fetchRankCheckSerp,
   fetchRankCheckTaskResult,
 } from "@/server/lib/dataforseo/serp";
@@ -70,6 +71,7 @@ function completedRank(position: number, url: string, serpFeatures: string[]) {
       position,
       url,
       serpFeatures,
+      outcome: "ranked" as const,
     },
   };
 }
@@ -176,6 +178,57 @@ describe("rank extraction", () => {
       completedRank(6, "https://www.example.com/clinic", ["organic"]),
     );
   });
+
+  it("keeps a provider task failure distinct from a confirmed miss", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          status_code: 20000,
+          tasks: [
+            {
+              id: "task-a",
+              status_code: 50000,
+              status_message: "Internal Error.",
+            },
+          ],
+        }),
+      ),
+    );
+
+    await expect(fetchRankCheckTaskResult(queueTask)).resolves.toMatchObject({
+      status: "failed",
+      message: "Internal Error.",
+    });
+  });
+
+  it("stores an opaque google goto from a completed task as unverified", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        taskGetResponse([
+          {
+            type: "organic",
+            rank_group: 1,
+            domain: "google.com",
+            url: "https://www.google.com/goto?url=opaque-token",
+          },
+        ]),
+      ),
+    );
+
+    await expect(fetchRankCheckTaskResult(queueTask)).resolves.toEqual({
+      status: "completed",
+      result: {
+        keywordId: "kw-1",
+        keyword: "alpha",
+        position: null,
+        url: null,
+        serpFeatures: ["organic"],
+        outcome: "unverified",
+      },
+    });
+  });
 });
 
 describe("live rank check request", () => {
@@ -221,9 +274,11 @@ describe("live rank check request", () => {
         device: "mobile",
         os: "android",
         depth: 20,
+        resolve_goto_urls: true,
       },
     ]);
     expect(result.data.position).toBe(2);
+    expect(result.data.outcome).toBe("ranked");
     expect(result.data.url).toBe("https://shop.example.com/boots");
     expect(result.billing.costUsd).toBe(0.0035);
   });
@@ -264,5 +319,32 @@ describe("live rank check request", () => {
 
     expect(result.data.position).toBeNull();
     expect(result.data.url).toBeNull();
+    expect(result.data.outcome).toBe("not_ranking");
+  });
+
+  it("does not enable goto resolution on the interactive SERP read", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      liveResponse(
+        [
+          {
+            type: "organic",
+            rank_group: 1,
+            domain: "example.com",
+            url: "https://example.com/",
+          },
+        ],
+        0.002,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchLiveSerp({
+      keyword: "podiatry clinic",
+      locationCode: 2840,
+      languageCode: "en",
+    });
+
+    const parsed = parseDataforseoRequestBody(fetchMock.mock.calls[0]?.[1]);
+    expect(JSON.stringify(parsed)).not.toContain("resolve_goto_urls");
   });
 });

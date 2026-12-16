@@ -269,6 +269,7 @@ export function RankTrackingDomainDetail({
             device={activeDevice}
             projectId={projectId}
             configId={config.id}
+            serpDepth={config.serpDepth}
           />
         )}
 
@@ -333,6 +334,7 @@ export function RankTrackingDomainDetail({
             <RankTrackingHistoryMatrix
               cells={matrixCells ?? []}
               isLoading={matrixLoading}
+              serpDepth={config.serpDepth}
               keywords={filtered.map((r) => ({
                 trackingKeywordId: r.trackingKeywordId,
                 keyword: r.keyword,
