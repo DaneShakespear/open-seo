@@ -63,6 +63,18 @@ export function DeviceRankCell({
   if (result.checked === false)
     return <span className="text-warning text-xs">Unknown</span>;
 
+  if (result.isHistorical) {
+    return (
+      <span
+        className="inline-flex flex-wrap items-center gap-1 text-xs"
+        title="The latest attempt did not replace this saved observation. Its date is shown below."
+      >
+        <span className="font-mono">{position ?? "Not found"}</span>
+        <span className="text-warning">Earlier check</span>
+      </span>
+    );
+  }
+
   // Nothing at all
   if (position === null && previousPosition === null) {
     return (
@@ -227,11 +239,13 @@ export function buildRankTrackingExport(
           row.desktop.position ?? "",
           row.desktop.checked === false
             ? "Unknown"
-            : row.desktop.position === null
-              ? "Not found in returned organic results"
-              : "Ranked",
+            : row.desktop.isHistorical
+              ? `Earlier observation (${row.desktop.position === null ? "not found" : "ranked"})`
+              : row.desktop.position === null
+                ? "Not found in returned organic results"
+                : "Ranked",
           row.desktop.checkedAt ?? "",
-          row.desktop.checked === false
+          row.desktop.checked === false || row.desktop.isHistorical
             ? ""
             : csvChange(row.desktop.position, row.desktop.previousPosition),
           row.desktop.rankingUrl ?? "",
@@ -243,11 +257,13 @@ export function buildRankTrackingExport(
           row.mobile.position ?? "",
           row.mobile.checked === false
             ? "Unknown"
-            : row.mobile.position === null
-              ? "Not found in returned organic results"
-              : "Ranked",
+            : row.mobile.isHistorical
+              ? `Earlier observation (${row.mobile.position === null ? "not found" : "ranked"})`
+              : row.mobile.position === null
+                ? "Not found in returned organic results"
+                : "Ranked",
           row.mobile.checkedAt ?? "",
-          row.mobile.checked === false
+          row.mobile.checked === false || row.mobile.isHistorical
             ? ""
             : csvChange(row.mobile.position, row.mobile.previousPosition),
           row.mobile.rankingUrl ?? "",

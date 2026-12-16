@@ -17,6 +17,30 @@ const base = {
   serpFeatures: [],
 };
 describe("rank observation reporting", () => {
+  it("labels an earlier observation and suppresses its apparent current movement", () => {
+    const result = { ...base, position: 8, checked: true, isHistorical: true };
+    const html = renderToStaticMarkup(
+      createElement(DeviceRankCell, { result }),
+    );
+    expect(html).toContain("Earlier check");
+    expect(html).not.toContain("→");
+    const row: RankTrackingRow = {
+      trackingKeywordId: "kw",
+      keyword: "billboard",
+      searchVolume: null,
+      keywordDifficulty: null,
+      cpc: null,
+      desktop: result,
+      mobile: { ...base, checked: false },
+    };
+    const exported = buildRankTrackingExport([row], true, false);
+    expect(exported.rows[0][exported.headers.indexOf("Desktop Status")]).toBe(
+      "Earlier observation (ranked)",
+    );
+    expect(exported.rows[0][exported.headers.indexOf("Desktop Change")]).toBe(
+      "",
+    );
+  });
   it("never presents a missing check as a lost position", () => {
     const html = renderToStaticMarkup(
       createElement(DeviceRankCell, { result: { ...base, checked: false } }),

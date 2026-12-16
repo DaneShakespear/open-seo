@@ -25,6 +25,7 @@ export async function getLatestResults(
   comparePeriod: ComparePeriod = "7d",
 ): Promise<{
   rows: RankTrackingRow[];
+  coverage: { observed: number; expected: number };
   run: {
     id: string;
     lastCheckedAt: string | null;
@@ -126,6 +127,7 @@ export async function getLatestResults(
       previousPositions.get(
         `${snapshot.trackingKeywordId}:${snapshot.device}`,
       ) ?? null,
+      latestRun != null && snapshot.runId !== latestRun.id,
     );
 
     if (!latestStartedAt || snapshot.checkedAt > latestStartedAt) {
@@ -135,6 +137,17 @@ export async function getLatestResults(
 
   return {
     rows: [...rows.values()],
+    coverage: {
+      observed: currentSnapshots.filter(
+        (snapshot) =>
+          snapshot.runId === latestRun?.id &&
+          rows.has(snapshot.trackingKeywordId),
+      ).length,
+      expected: latestRun
+        ? (latestRun.keywordsTotal ?? activeKeywords.length) *
+          (config.devices === "both" ? 2 : 1)
+        : 0,
+    },
     run: latestRun
       ? {
           id: latestRun.id,
@@ -179,10 +192,12 @@ function createEmptyDeviceResult(
 function toDeviceResult(
   snapshot: SnapshotRow,
   previousPosition: number | null,
+  isHistorical: boolean,
 ): RankTrackingDeviceResult {
   return {
     checked: true,
     checkedAt: snapshot.checkedAt,
+    isHistorical,
     position: snapshot.position,
     previousPosition,
     rankingUrl: snapshot.url,

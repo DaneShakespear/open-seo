@@ -30,6 +30,8 @@ export interface RankTrackingDeviceResult {
   /** Omitted only by older clients; false means no saved observation. */
   checked?: boolean;
   checkedAt?: string | null;
+  /** Saved by an earlier check, not the latest attempt. */
+  isHistorical?: boolean;
   position: number | null;
   previousPosition: number | null;
   rankingUrl: string | null;

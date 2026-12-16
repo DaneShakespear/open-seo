@@ -19,15 +19,36 @@ const RANK_RESULT_COLUMNS: McpTableColumn<unknown>[] = [
   { header: "keyword", value: (row) => readPath(row, "keyword") },
   { header: "desktop", value: (row) => readPath(row, "desktop", "position") },
   {
+    header: "desktop status",
+    value: (row) => observationStatus(row, "desktop"),
+  },
+  {
+    header: "desktop observed",
+    value: (row) => readPath(row, "desktop", "checkedAt"),
+  },
+  {
     header: "prev (desktop)",
     value: (row) => readPath(row, "desktop", "previousPosition"),
   },
   { header: "mobile", value: (row) => readPath(row, "mobile", "position") },
+  { header: "mobile status", value: (row) => observationStatus(row, "mobile") },
+  {
+    header: "mobile observed",
+    value: (row) => readPath(row, "mobile", "checkedAt"),
+  },
   {
     header: "prev (mobile)",
     value: (row) => readPath(row, "mobile", "previousPosition"),
   },
 ];
+
+function observationStatus(row: unknown, device: "desktop" | "mobile") {
+  if (readPath(row, device, "checked") === false) return "unknown";
+  if (readPath(row, device, "isHistorical") === true) return "earlier check";
+  return readPath(row, device, "position") == null
+    ? "not found in returned organic results"
+    : "ranked";
+}
 
 const inputSchema = {
   projectId: projectIdSchema,
@@ -112,7 +133,8 @@ export const getRankTrackerTool = {
       `Schedule: ${config.scheduleInterval}, devices: ${config.devices}, depth: ${config.serpDepth}`,
       `Last successful run: ${health.lastSuccessfulRunAt ?? "never"}`,
       `Last failure reason: ${health.lastFailureReason ?? "none"}`,
-      `Latest run: ${results.run?.lastCheckedAt ?? "never"}`,
+      `Latest saved observation: ${results.run?.lastCheckedAt ?? "never"}`,
+      `Latest attempt coverage: ${results.coverage.observed}/${results.coverage.expected} device results`,
       results.run?.status === "failed"
         ? `Latest run failed: ${results.run.errorMessage ?? "Unknown error"}`
         : null,
