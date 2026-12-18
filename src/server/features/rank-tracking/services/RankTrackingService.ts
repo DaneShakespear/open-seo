@@ -211,6 +211,7 @@ async function triggerCheck(input: {
       config.devices,
       config.serpDepth,
       "live",
+      config.domain,
     );
     if (costCredits > input.maxCostCredits) {
       throw new AppError(

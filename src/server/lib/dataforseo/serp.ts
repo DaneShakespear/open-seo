@@ -21,6 +21,7 @@ import {
 } from "@/server/lib/dataforseo/envelope";
 import { AppError } from "@/server/lib/errors";
 import type { RankMatchOutcome } from "@/server/lib/dataforseo/rankMatch";
+import { verifyRankOrganicResults } from "@/shared/rank-tracking";
 
 /**
  * DataForSEO caps a live `resolve_goto_urls` call at 260s. The shared SERP
@@ -47,7 +48,7 @@ function clampSerpDepth(depth: number): number {
  */
 function prepareOrganicRequest<T extends { toJSON(data?: object): object }>(
   request: T,
-  options?: { resolveGotoUrls?: boolean },
+  options?: { resolveGotoUrls?: boolean; verifyOrganicResults?: boolean },
 ): T {
   const serialize = request.toJSON.bind(request);
   request.toJSON = (data?: object) => {
@@ -61,6 +62,9 @@ function prepareOrganicRequest<T extends { toJSON(data?: object): object }>(
     // to follow goto redirects. Interactive SERP reads leave it off: the
     // resolver can run past the shared 60s client timeout.
     if (options?.resolveGotoUrls) body.resolve_goto_urls = true;
+    // Pin the scoped rollout explicitly: the provider's default changed on
+    // December 21. Other clients must not acquire an unapproved surcharge.
+    body.resolve_poisoned_results = options?.verifyOrganicResults ?? false;
     return body;
   };
   return request;
@@ -176,7 +180,10 @@ export async function fetchRankCheckSerp(input: {
         os: input.device === "desktop" ? "windows" : "android",
         depth,
       }),
-      { resolveGotoUrls: true },
+      {
+        resolveGotoUrls: true,
+        verifyOrganicResults: verifyRankOrganicResults(input.targetDomain),
+      },
     ),
   ]);
 
@@ -241,6 +248,7 @@ export interface PostedRankCheckTask extends RankCheckTaskInput {
 
 export async function postRankCheckTasks(input: {
   tasks: RankCheckTaskInput[];
+  targetDomain?: string;
   locationCode: number;
   languageCode: string;
   locationName?: string;
@@ -275,7 +283,10 @@ export async function postRankCheckTasks(input: {
         // Normal-priority queued tasks default this to true. Set it anyway so
         // a later priority change cannot silently stop unwrapping goto URLs.
         // Resolution happens while the task waits in the queue, not at post.
-        { resolveGotoUrls: true },
+        {
+          resolveGotoUrls: true,
+          verifyOrganicResults: verifyRankOrganicResults(input.targetDomain),
+        },
       ),
     ),
   );
