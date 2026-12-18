@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { buildRankCheckResult } from "./rank-result";
 import {
   SerpGoogleLocalFinderLiveAdvancedRequestInfo,
   SerpGoogleMapsLiveAdvancedRequestInfo,
@@ -10,6 +11,7 @@ import { createDataforseoBillingClassifier } from "@/server/lib/dataforseoBillin
 import { MAX_TASKS_PER_POST } from "@/server/lib/dataforseo/shared";
 import {
   assertOk,
+  DataforseoChargedTaskError,
   buildTaskBilling,
   isNoResultsTask,
   isRecord,
@@ -18,10 +20,7 @@ import {
   type DataforseoApiResponse,
 } from "@/server/lib/dataforseo/envelope";
 import { AppError } from "@/server/lib/errors";
-import {
-  matchRankedSerp,
-  type RankMatchOutcome,
-} from "@/server/lib/dataforseo/rankMatch";
+import type { RankMatchOutcome } from "@/server/lib/dataforseo/rankMatch";
 
 /**
  * DataForSEO caps a live `resolve_goto_urls` call at 260s. The shared SERP
@@ -58,8 +57,9 @@ function prepareOrganicRequest<T extends { toJSON(data?: object): object }>(
     }
     delete body.stop_crawl_on_match;
     delete body.find_targets_in;
-    // The installed client has no field for this. Set it on the serialized
-    // body so Live and queued posts ask DataForSEO to follow goto redirects.
+    // The installed client has no field for this. Rank checks ask DataForSEO
+    // to follow goto redirects. Interactive SERP reads leave it off: the
+    // resolver can run past the shared 60s client timeout.
     if (options?.resolveGotoUrls) body.resolve_goto_urls = true;
     return body;
   };
@@ -149,13 +149,6 @@ export interface RankCheckResult {
   outcome: RankMatchOutcome;
 }
 
-function buildRankCheckResult(
-  input: { keywordId: string; keyword: string; targetDomain: string },
-  items: SerpLiveItem[],
-): RankCheckResult {
-  return matchRankedSerp(input, items);
-}
-
 export async function fetchRankCheckSerp(input: {
   keyword: string;
   keywordId: string;
@@ -190,19 +183,41 @@ export async function fetchRankCheckSerp(input: {
   // "No Search Results" (40501) is valid for obscure/new keywords — treat as an
   // empty result set rather than failing the whole rank-tracking run.
   // 402 / 40200 is not an empty SERP: it means the DataForSEO account cannot pay.
-  const task = assertOk(response, {
-    treatNoResultsAsEmpty: true,
-    classify: classifyRankCheckBillingError,
-    classifyPath: "/v3/serp/google/organic/live/advanced",
-  });
+  const partialTask =
+    response?.status_code === 20000 &&
+    response.tasks?.[0]?.status_code === 40106
+      ? response.tasks[0]
+      : null;
+  const task =
+    partialTask ??
+    assertOk(response, {
+      treatNoResultsAsEmpty: true,
+      classify: classifyRankCheckBillingError,
+      classifyPath: "/v3/serp/google/organic/live/advanced",
+    });
   const items = parseTaskItems(
     "google-organic-live-advanced",
     task,
     serpSnapshotItemSchema,
   );
 
+  let result: RankCheckResult;
+  try {
+    result = buildRankCheckResult(input, items);
+  } catch (error) {
+    throw new DataforseoChargedTaskError(
+      error instanceof Error ? error.message : String(error),
+      buildTaskBilling(task),
+    );
+  }
+  if (partialTask && result.position === null) {
+    throw new DataforseoChargedTaskError(
+      partialTask.status_message ?? "Partial SERP cannot establish absence",
+      buildTaskBilling(task),
+    );
+  }
   return {
-    data: buildRankCheckResult(input, items),
+    data: result,
     billing: buildTaskBilling(task),
   };
 }
@@ -350,7 +365,8 @@ export async function fetchRankCheckTaskResult(input: {
     return { status: "pending" };
   }
 
-  if (task.status_code !== 20000) {
+  const partial = task.status_code === 40106;
+  if (task.status_code !== 20000 && !partial) {
     // "No Search Results" is valid for obscure/new keywords — same treatment
     // as the live path's treatNoResultsAsEmpty.
     if (!isNoResultsTask(task)) {
@@ -378,7 +394,14 @@ export async function fetchRankCheckTaskResult(input: {
     task,
     serpSnapshotItemSchema,
   );
-  return { status: "completed", result: buildRankCheckResult(input, items) };
+  const result = buildRankCheckResult(input, items);
+  if (partial && result.position === null) {
+    return {
+      status: "failed",
+      message: task.status_message ?? "Partial SERP cannot establish absence",
+    };
+  }
+  return { status: "completed", result };
 }
 
 export async function fetchLocalSerp(input: {

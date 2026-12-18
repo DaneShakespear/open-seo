@@ -20,11 +20,11 @@ const HEADER_TOOLTIPS: Record<string, string> = {
   kd: "Keyword difficulty score (0-100) — higher means harder to rank",
   cpc: "Average cost per click in Google Ads (USD)",
   desktopPosition:
-    "Current Google ranking position, showing change from the comparison period",
+    "Latest observed organic position; the date below is the saved observation date",
   mobilePosition:
-    "Current Google ranking position, showing change from the comparison period",
+    "Latest observed organic position; the date below is the saved observation date",
   url: "The page on your site that ranks for this keyword",
-  serp: "Special result features appearing on the search results page (e.g. AI Overview, People Also Ask)",
+  serp: "Features appearing anywhere on the results page. These do not mean this domain owns a feature.",
 };
 
 export function SortableHeader({
@@ -149,7 +149,20 @@ function makeDeviceColumn(
     size: 120,
     maxSize: 140,
     cell: ({ row }) => (
-      <DeviceRankCell result={row.original[device]} serpDepth={serpDepth} />
+      <div>
+        <DeviceRankCell result={row.original[device]} serpDepth={serpDepth} />
+        {row.original[device].checkedAt && (
+          <div
+            className="text-[10px] text-base-content/50"
+            title={row.original[device].checkedAt ?? undefined}
+          >
+            {new Date(row.original[device].checkedAt).toLocaleDateString(
+              "en-US",
+              { month: "short", day: "numeric" },
+            )}
+          </div>
+        )}
+      </div>
     ),
     sortUndefined: "last",
   };

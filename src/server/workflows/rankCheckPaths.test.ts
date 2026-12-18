@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowStep } from "cloudflare:workers";
 import { AppError } from "@/server/lib/errors";
-import { runLiveCheck } from "./rankCheckPaths";
+import { runLiveCheck, runQueuedCheck } from "./rankCheckPaths";
 
 const mocks = vi.hoisted(() => ({
   insertSnapshots: vi.fn(),
   updateRun: vi.fn(),
+  getSnapshotsForRun: vi.fn(async () => [{ trackingKeywordId: "kw_1" }]),
+  fetchRankCheckTaskResult: vi.fn(),
 }));
 
 vi.mock(
@@ -13,9 +15,57 @@ vi.mock(
   () => ({ RankTrackingRepository: mocks }),
 );
 vi.mock("@/server/lib/dataforseo", () => ({
-  fetchRankCheckTaskResult: vi.fn(),
+  fetchRankCheckTaskResult: mocks.fetchRankCheckTaskResult,
   MAX_TASKS_PER_POST: 100,
 }));
+
+describe("queued collection window", () => {
+  it("collects a delayed paid task after 15 minutes without buying a fallback", async () => {
+    mocks.insertSnapshots.mockResolvedValue(undefined);
+    mocks.updateRun.mockResolvedValue(undefined);
+    let polls = 0;
+    mocks.fetchRankCheckTaskResult.mockImplementation(async () =>
+      ++polls <= 8
+        ? { status: "pending" }
+        : {
+            status: "completed",
+            result: {
+              keywordId: "kw_1",
+              keyword: "alpha",
+              position: 3,
+              url: "https://example.com/",
+              serpFeatures: ["organic"],
+            },
+          },
+    );
+    const task = {
+      keywordId: "kw_1",
+      keyword: "alpha",
+      device: "desktop",
+      taskId: "paid-task",
+    };
+    const rankCheck = vi.fn();
+    const rankCheckTaskPost = vi.fn(async () => [task]);
+    const sleep = vi.fn(async () => undefined);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- workflow is run with mocked steps
+    const stats = await runQueuedCheck({ sleep } as unknown as WorkflowStep, {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only the mocked SERP methods are used
+      client: { serp: { rankCheck, rankCheckTaskPost } } as never,
+      keywords: [{ id: "kw_1", keyword: "alpha" }],
+      devices: "desktop",
+      serpDepth: 20,
+      domain: "example.com",
+      locationCode: 2840,
+      languageCode: "en",
+      runId: "run_1",
+    });
+    expect(stats.queueCollected).toBe(1);
+    expect(stats.fallbackTasks).toBe(0);
+    expect(sleep).toHaveBeenCalledTimes(9);
+    expect(rankCheck).not.toHaveBeenCalled();
+    expect(rankCheckTaskPost).toHaveBeenCalledTimes(1);
+  });
+});
 vi.mock("@/server/workflows/pgStep", () => ({
   pgStep: (
     _step: unknown,

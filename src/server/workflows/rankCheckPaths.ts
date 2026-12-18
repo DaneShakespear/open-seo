@@ -205,8 +205,9 @@ export async function runLiveCheck(
 
 // Poll cadence for queued tasks. Standard-priority tasks complete in ~5
 // minutes on average, so the first check waits 4 minutes; cumulative waits are
-// 4 / 6 / 8 / 10 / 12 / 15 minutes, after which stragglers fall back to the
-// live endpoint.
+// Keep the early polls, then allow the provider's 45-minute target and
+// extended processing. Collecting already-posted tasks is free; falling back
+// after only 15 minutes abandoned usable paid results and bought duplicates.
 const QUEUED_POLL_INTERVALS = [
   "4 minutes",
   "2 minutes",
@@ -214,6 +215,12 @@ const QUEUED_POLL_INTERVALS = [
   "2 minutes",
   "2 minutes",
   "3 minutes",
+  "5 minutes",
+  "10 minutes",
+  "15 minutes",
+  "15 minutes",
+  "15 minutes",
+  "15 minutes",
 ] as const;
 
 /** Concurrent task_get requests within a collect step. */
@@ -338,7 +345,7 @@ export interface QueuedCheckStats {
 /**
  * Check keywords via DataForSEO's standard task queue (~30% of live cost).
  * Posts every keyword/device pair as a queued task, then polls task_get for
- * ~15 minutes, writing snapshots incrementally as tasks complete. Anything
+ * up to 90 minutes, writing snapshots incrementally as tasks complete. Anything
  * still unfinished after the polling window — plus tasks DataForSEO rejected
  * or failed — gets one shot at the live endpoint so a run never hangs on a
  * stuck queue. Billing happens at task_post (and per live-fallback call).

@@ -64,10 +64,43 @@ export function DeviceRankCell({
 }) {
   const { position, previousPosition, outcome, previousOutcome } = result;
 
+  if (result.checked === false)
+    return <span className="text-warning text-xs">Unknown</span>;
+
+  if (result.isHistorical) {
+    const historicalLabel =
+      position != null ? position : absentRankLabel(outcome, serpDepth ?? 0);
+    return (
+      <span
+        className="inline-flex flex-wrap items-center gap-1 text-xs"
+        title="The latest attempt did not replace this saved observation. Its date is shown below."
+      >
+        <span className="font-mono">{historicalLabel}</span>
+        <span className="text-warning">Earlier check</span>
+      </span>
+    );
+  }
+
   if (outcome === "unverified" || outcome === "unknown") {
     return (
       <span className="text-xs text-base-content/60">
         {absentRankLabel(outcome, serpDepth ?? 0)}
+      </span>
+    );
+  }
+
+  // Nothing at all
+  if (position === null && previousPosition === null) {
+    return (
+      <span
+        className="text-base-content/50 text-xs"
+        title={
+          serpDepth
+            ? absentRankLabel("not_ranking", serpDepth)
+            : "Checked; not found in returned organic results"
+        }
+      >
+        {serpDepth ? absentRankLabel("not_ranking", serpDepth) : "Not found"}
       </span>
     );
   }
@@ -85,7 +118,7 @@ export function DeviceRankCell({
         </span>
         <span className="text-base-content/30">→</span>
         <span className="font-mono rounded px-1.5 py-0.5 text-xs font-semibold bg-error/20 text-error">
-          lost
+          not found
         </span>
       </span>
     );
@@ -179,6 +212,27 @@ export function CpcCell({ value }: { value: number | null }) {
   return <span className="font-mono text-sm">${value.toFixed(2)}</span>;
 }
 
+function exportStatus(result: RankTrackingDeviceResult): string {
+  if (result.checked === false) return "Unknown";
+  if (result.isHistorical) {
+    const detail =
+      result.outcome === "unverified"
+        ? "unverified"
+        : result.outcome === "unknown"
+          ? "unknown"
+          : result.position === null
+            ? "not found"
+            : "ranked";
+    return `Earlier observation (${detail})`;
+  }
+  if (result.outcome === "unverified") return "Unverified";
+  if (result.outcome === "unknown") return "Unknown";
+  if (result.position === null || result.outcome === "not_ranking") {
+    return "Not found in returned organic results";
+  }
+  return "Ranked";
+}
+
 /** Numeric change for CSV export — numbers bypass the CSV formula-injection sanitizer */
 export function csvChange(
   current: number | null,
@@ -209,6 +263,8 @@ export function buildRankTrackingExport(
     ...(showDesktop
       ? [
           "Desktop Position",
+          "Desktop Status",
+          "Desktop Checked At",
           "Desktop Change",
           "Desktop URL",
           "Desktop SERP Features",
@@ -217,6 +273,8 @@ export function buildRankTrackingExport(
     ...(showMobile
       ? [
           "Mobile Position",
+          "Mobile Status",
+          "Mobile Checked At",
           "Mobile Change",
           "Mobile URL",
           "Mobile SERP Features",
@@ -233,11 +291,15 @@ export function buildRankTrackingExport(
     ...(showDesktop
       ? [
           row.desktop.position ?? "",
-          csvChange(
-            row.desktop.position,
-            row.desktop.previousPosition,
-            row.desktop.outcome,
-          ),
+          exportStatus(row.desktop),
+          row.desktop.checkedAt ?? "",
+          row.desktop.checked === false || row.desktop.isHistorical
+            ? ""
+            : csvChange(
+                row.desktop.position,
+                row.desktop.previousPosition,
+                row.desktop.outcome,
+              ),
           row.desktop.rankingUrl ?? "",
           row.desktop.serpFeatures.join(", "),
         ]
@@ -245,11 +307,15 @@ export function buildRankTrackingExport(
     ...(showMobile
       ? [
           row.mobile.position ?? "",
-          csvChange(
-            row.mobile.position,
-            row.mobile.previousPosition,
-            row.mobile.outcome,
-          ),
+          exportStatus(row.mobile),
+          row.mobile.checkedAt ?? "",
+          row.mobile.checked === false || row.mobile.isHistorical
+            ? ""
+            : csvChange(
+                row.mobile.position,
+                row.mobile.previousPosition,
+                row.mobile.outcome,
+              ),
           row.mobile.rankingUrl ?? "",
           row.mobile.serpFeatures.join(", "),
         ]

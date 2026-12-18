@@ -1,3 +1,4 @@
+import { toRankConfigTrendPoint } from "@/server/features/rank-tracking/rankReporting";
 import { createServerFn } from "@tanstack/react-start";
 import { waitUntil } from "cloudflare:workers";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
@@ -28,25 +29,29 @@ export interface RankKeywordHistoryPoint {
   device: "desktop" | "mobile";
   checkedAt: string;
   position: number | null;
+  checked: boolean;
   outcome: RankSnapshotOutcome;
 }
 
-interface RankConfigTrendPoint {
+export interface RankConfigTrendPoint {
   runId: string;
   checkedAt: string;
-  top3: number;
-  top4to10: number;
-  top11to20: number;
-  rankedDeeper: number;
-  notRanking: number;
-  unverified: number;
+  total: number;
+  expected: number;
   unknown: number;
+  top3: number | null;
+  top4to10: number | null;
+  top11to20: number | null;
+  rankedDeeper: number | null;
+  beyond20: number | null;
+  notRanking: number | null;
+  unverified: number | null;
 }
 
 export interface RankPositionMatrixCell {
   runId: string;
   checkedAt: string;
-  trackingKeywordId: string;
+  trackingKeywordId: string | null;
   position: number | null;
   outcome: RankSnapshotOutcome;
 }
@@ -290,7 +295,10 @@ export const getRankKeywordHistory = createServerFn({ method: "POST" })
       device: row.device,
       checkedAt: row.checkedAt,
       position: row.position,
-      outcome: readRankOutcome(row.outcome, row.position),
+      checked: row.checked,
+      outcome: row.checked
+        ? readRankOutcome(row.outcome, row.position)
+        : "unknown",
     }));
   });
 
@@ -304,19 +312,7 @@ export const getRankConfigTrend = createServerFn({ method: "POST" })
       data.device,
       data.sinceDays,
     );
-    // SQLite sum()/count() can return strings. Each bucket is counted in SQL
-    // so a null position is not folded into "not ranking".
-    return rows.map((row) => ({
-      runId: row.runId,
-      checkedAt: row.checkedAt,
-      top3: Number(row.top3) || 0,
-      top4to10: Number(row.top4to10) || 0,
-      top11to20: Number(row.top11to20) || 0,
-      rankedDeeper: Number(row.rankedDeeper) || 0,
-      notRanking: Number(row.notRanking) || 0,
-      unverified: Number(row.unverified) || 0,
-      unknown: Number(row.unknown) || 0,
-    }));
+    return rows.map(toRankConfigTrendPoint);
   });
 
 export const getRankPositionMatrix = createServerFn({ method: "POST" })
@@ -334,6 +330,9 @@ export const getRankPositionMatrix = createServerFn({ method: "POST" })
       checkedAt: cell.checkedAt,
       trackingKeywordId: cell.trackingKeywordId,
       position: cell.position,
-      outcome: readRankOutcome(cell.outcome, cell.position),
+      outcome:
+        cell.trackingKeywordId === null
+          ? "unknown"
+          : readRankOutcome(cell.outcome, cell.position),
     }));
   });

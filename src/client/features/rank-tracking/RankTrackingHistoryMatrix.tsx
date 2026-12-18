@@ -99,10 +99,20 @@ function MatrixCell({
     | undefined;
   serpDepth: number;
 }) {
-  if (!cell || cell.outcome === "unknown" || cell.outcome === "unverified") {
+  if (!cell) {
+    return (
+      <span
+        className="text-warning text-xs"
+        title="No saved check for this keyword and device"
+      >
+        Unknown
+      </span>
+    );
+  }
+  if (cell.outcome === "unknown" || cell.outcome === "unverified") {
     return (
       <span className="text-base-content/50 text-xs">
-        {cell ? absentRankLabel(cell.outcome, serpDepth) : "—"}
+        {absentRankLabel(cell.outcome, serpDepth)}
       </span>
     );
   }
@@ -159,6 +169,7 @@ function buildMatrix(cells: RankPositionMatrixCell[]): {
   >();
   for (const c of cells) {
     runMap.set(c.runId, c.checkedAt);
+    if (c.trackingKeywordId === null) continue;
     let byRun = cellByKeyword.get(c.trackingKeywordId);
     if (!byRun) {
       byRun = new Map();

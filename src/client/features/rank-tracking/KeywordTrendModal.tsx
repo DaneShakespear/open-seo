@@ -98,18 +98,6 @@ export function KeywordTrendModal({
     [points, serpDepth],
   );
 
-  // Keys ("<ts>:<device>") plotted in the bottom band because the check was a
-  // confirmed miss. Unverified and unknown points are gaps, not that band.
-  const bottomBandKeys = useMemo(() => {
-    const keys = new Set<string>();
-    for (const p of points) {
-      if (p.outcome === "not_ranking") {
-        keys.add(`${new Date(p.checkedAt).getTime()}:${p.device}`);
-      }
-    }
-    return keys;
-  }, [points]);
-
   const historyRows = useMemo(() => buildHistoryRows(points), [points]);
 
   const exportRows = () =>
@@ -117,18 +105,39 @@ export function KeywordTrendModal({
       new Date(r.checkedAt).toISOString(),
       DEVICE_STYLE[r.device].label,
       r.position ?? "",
-      csvChange(r.position, r.previousPosition, r.outcome),
+      !r.checked
+        ? "Unknown (missing check)"
+        : r.outcome === "unverified"
+          ? "Unverified"
+          : r.outcome === "unknown"
+            ? "Unknown"
+            : r.outcome === "not_ranking" || r.position === null
+              ? "Not found in returned organic results"
+              : "Checked",
+      !r.checked ? "" : csvChange(r.position, r.previousPosition, r.outcome),
     ]);
 
   const handleCopy = () => {
-    const headers = ["Date", "Device", "Position", "Change vs previous"];
+    const headers = [
+      "Date",
+      "Device",
+      "Position",
+      "Status",
+      "Change vs previous",
+    ];
     void navigator.clipboard.writeText(buildCsv(headers, exportRows()));
     toast.success("Copied to clipboard");
     captureClientEvent("rank_tracking:keyword_trend_copy");
   };
 
   const handleExport = () => {
-    const headers = ["Date", "Device", "Position", "Change vs previous"];
+    const headers = [
+      "Date",
+      "Device",
+      "Position",
+      "Status",
+      "Change vs previous",
+    ];
     downloadCsv(
       `rank-history-${slugify(target.keyword)}.csv`,
       buildCsv(headers, exportRows()),
@@ -166,18 +175,16 @@ export function KeywordTrendModal({
         <EmptyState count={maxPerDevice} />
       ) : (
         <>
+          <p className="text-xs text-base-content/60">
+            Only observed organic positions are plotted. Gaps have no numeric
+            rank; the history below distinguishes not found from missing checks.
+          </p>
           <RankTrendChart
             data={chartData}
             series={series}
             serpDepth={serpDepth}
-            showBottomBand
             renderTooltip={(label, entries) => (
-              <ChartTooltip
-                label={label}
-                entries={entries}
-                serpDepth={serpDepth}
-                bottomBandKeys={bottomBandKeys}
-              />
+              <ChartTooltip label={label} entries={entries} />
             )}
           />
 
@@ -226,7 +233,11 @@ export function KeywordTrendModal({
                         </td>
                       )}
                       <td>
-                        {r.outcome === "ranked" && r.position != null ? (
+                        {!r.checked ? (
+                          <span className="text-xs text-warning">
+                            Unknown (missing check)
+                          </span>
+                        ) : r.outcome === "ranked" && r.position != null ? (
                           <span className="font-mono text-sm">
                             {r.position}
                           </span>
@@ -254,6 +265,7 @@ export function KeywordTrendModal({
                           <DeviceRankCell
                             serpDepth={serpDepth}
                             result={{
+                              checked: r.checked,
                               position: r.position,
                               previousPosition: r.previousPosition,
                               rankingUrl: null,
@@ -295,13 +307,9 @@ function EmptyState({ count }: { count: number }) {
 function ChartTooltip({
   label,
   entries,
-  serpDepth,
-  bottomBandKeys,
 }: {
   label: number;
   entries: Array<{ dataKey?: string | number; value: number | null }>;
-  serpDepth: number;
-  bottomBandKeys: Set<string>;
 }) {
   return (
     <div className="rounded-md border border-base-300 bg-base-100 px-3 py-2 shadow-sm space-y-0.5">
@@ -317,17 +325,9 @@ function ChartTooltip({
           e.dataKey === "desktop" || e.dataKey === "mobile"
             ? DEVICE_STYLE[e.dataKey].label
             : String(e.dataKey ?? "");
-        const inBottomBand = bottomBandKeys.has(`${label}:${e.dataKey}`);
         return (
           <p key={String(e.dataKey)} className="text-sm font-medium">
-            {device}:{" "}
-            {inBottomBand ? (
-              <span className="text-base-content/60">
-                Not in top {serpDepth}
-              </span>
-            ) : (
-              e.value
-            )}
+            {device}: {e.value}
           </p>
         );
       })}
@@ -353,9 +353,9 @@ interface ChartRow extends Record<string, unknown> {
 }
 
 /**
- * Pivot flat rows into chart rows keyed by checkedAt (ms). A confirmed miss is
- * plotted at `serpDepth` so it sits in the bottom band. Unverified and unknown
- * checks are null so the line breaks instead of reading as a miss.
+ * Pivot observations by run timestamp. A confirmed miss sits in the bottom
+ * band. Missing checks, unverified results, and legacy unknown nulls break the
+ * line so they are not read as a miss.
  */
 function buildChartData(
   points: RankKeywordHistoryPoint[],
@@ -365,7 +365,9 @@ function buildChartData(
   for (const p of points) {
     const ts = new Date(p.checkedAt).getTime();
     const row = byTime.get(ts) ?? { checkedAt: ts };
-    row[p.device] = chartRankValue(p.position, p.outcome, serpDepth);
+    row[p.device] = p.checked
+      ? chartRankValue(p.position, p.outcome, serpDepth)
+      : null;
     byTime.set(ts, row);
   }
   return [...byTime.values()].toSorted((a, b) => a.checkedAt - b.checkedAt);
@@ -376,6 +378,7 @@ interface HistoryRow {
   checkedAt: string;
   position: number | null;
   previousPosition: number | null;
+  checked: boolean;
   outcome: RankKeywordHistoryPoint["outcome"];
   previousOutcome: RankKeywordHistoryPoint["outcome"];
 }
@@ -395,6 +398,7 @@ function buildHistoryRows(points: RankKeywordHistoryPoint[]): HistoryRow[] {
     const previous = prevByDevice.get(p.device);
     rows.push({
       device: p.device,
+      checked: p.checked,
       checkedAt: p.checkedAt,
       position: p.position,
       previousPosition: previous?.position ?? null,
