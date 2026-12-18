@@ -56,12 +56,32 @@ export const rankCheckCostApprovalError = (
 // Cost estimation
 // ---------------------------------------------------------------------------
 
+/** Controlled TSB repair rollout. Do not expand paid verification to other
+ * clients without their scope/cost approval. Keep request and estimate policy
+ * together so the browser, MCP and workflow ceilings cannot disagree. */
+export function verifyRankOrganicResults(domain = ""): boolean {
+  return (
+    domain
+      .trim()
+      .toLowerCase()
+      .replace(/^www\./, "") === "tsbpodiatry.com"
+  );
+}
+
 /** DataForSEO cost for a single SERP request at the given depth. */
-function costPerSerpAtDepth(depth: number, method: RankCheckMethod): number {
+function costPerSerpAtDepth(
+  depth: number,
+  method: RankCheckMethod,
+  domain: string,
+): number {
   const pages = depth / 10;
+  // Verification adds one base-price page, including when results are clean.
+  const verificationPages = verifyRankOrganicResults(domain) ? 1 : 0;
   return method === "queued"
-    ? QUEUED_BASE_PAGE_COST_USD + (pages - 1) * QUEUED_EXTRA_PAGE_COST_USD
-    : LIVE_BASE_PAGE_COST_USD + (pages - 1) * LIVE_EXTRA_PAGE_COST_USD;
+    ? (1 + verificationPages) * QUEUED_BASE_PAGE_COST_USD +
+        (pages - 1) * QUEUED_EXTRA_PAGE_COST_USD
+    : (1 + verificationPages) * LIVE_BASE_PAGE_COST_USD +
+        (pages - 1) * LIVE_EXTRA_PAGE_COST_USD;
 }
 
 export function depthToPages(depth: number): number {
@@ -77,6 +97,7 @@ export function estimateRankCheckCredits(
   devices: RankTrackingConfig["devices"],
   depth: number,
   method: RankCheckMethod,
+  domain = "",
 ) {
   const totalChecks = keywordCount * devicesCount(devices);
   const checksPerMeteredCall = method === "queued" ? MAX_TASKS_PER_POST : 1;
@@ -90,7 +111,9 @@ export function estimateRankCheckCredits(
   for (let offset = 0; offset < totalChecks; offset += checksPerMeteredCall) {
     const checksInCall = Math.min(checksPerMeteredCall, totalChecks - offset);
     const callCostUsd = roundUsdForBilling(
-      checksInCall * costPerSerpAtDepth(depth, method) * SEO_DATA_COST_MARKUP,
+      checksInCall *
+        costPerSerpAtDepth(depth, method, domain) *
+        SEO_DATA_COST_MARKUP,
     );
     costUsd += callCostUsd;
     costCredits += Math.ceil(callCostUsd * AUTUMN_SEO_DATA_CREDITS_PER_USD);
@@ -214,12 +237,14 @@ export function estimateScheduledRankCheckCredits(
   devices: RankTrackingConfig["devices"],
   depth: number,
   scheduleInterval: ScheduledRankTrackingInterval,
+  domain = "",
 ) {
   const { costUsd, costCredits } = estimateRankCheckCredits(
     keywordCount,
     devices,
     depth,
     "queued",
+    domain,
   );
   const checksPerMonth =
     scheduleInterval === "daily" ? 30 : scheduleInterval === "weekly" ? 4 : 1;

@@ -20,6 +20,7 @@ import {
   type DataforseoApiResponse,
 } from "@/server/lib/dataforseo/envelope";
 import { AppError } from "@/server/lib/errors";
+import { verifyRankOrganicResults } from "@/shared/rank-tracking";
 
 const classifyRankCheckBillingError = createDataforseoBillingClassifier({
   pathPrefix: "/serp/",
@@ -39,6 +40,7 @@ function clampSerpDepth(depth: number): number {
  */
 function withoutRetiredSerpParams<T extends { toJSON(data?: object): object }>(
   request: T,
+  verifyOrganicResults = false,
 ): T {
   const serialize = request.toJSON.bind(request);
   request.toJSON = (data?: object) => {
@@ -51,6 +53,9 @@ function withoutRetiredSerpParams<T extends { toJSON(data?: object): object }>(
     // Google now wraps destinations in opaque goto URLs. Matching those as
     // google.com silently reports the target as absent.
     body.resolve_goto_urls = true;
+    // Google can replace organic listings in automated responses. The SDK
+    // predates this option; add it after serialization for the scoped rollout.
+    if (verifyOrganicResults) body.resolve_poisoned_results = true;
     return body;
   };
   return request;
@@ -157,6 +162,7 @@ export async function fetchRankCheckSerp(input: {
         os: input.device === "desktop" ? "windows" : "android",
         depth,
       }),
+      verifyRankOrganicResults(input.targetDomain),
     ),
   ]);
 
@@ -221,6 +227,7 @@ export interface PostedRankCheckTask extends RankCheckTaskInput {
 
 export async function postRankCheckTasks(input: {
   tasks: RankCheckTaskInput[];
+  targetDomain?: string;
   locationCode: number;
   languageCode: string;
   locationName?: string;
@@ -252,6 +259,7 @@ export async function postRankCheckTasks(input: {
           // DataForSEO task id back to our keyword without relying on order.
           tag: `${task.keywordId}:${task.device}`,
         }),
+        verifyRankOrganicResults(input.targetDomain),
       ),
     ),
   );

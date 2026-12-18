@@ -55,6 +55,7 @@ export async function prepareRankCheckKeywords(input: {
   runId: string;
   configId: string;
   billingCustomer: BillingCustomerContext;
+  domain?: string;
   devices: RankCheckParams["devices"];
   serpDepth: number;
   trigger: RankCheckParams["trigger"];
@@ -92,6 +93,7 @@ export async function prepareRankCheckKeywords(input: {
     input.devices,
     input.serpDepth,
     input.trigger === "scheduled" ? "queued" : "live",
+    input.domain,
   );
   if (input.maxCostCredits != null && costCredits > input.maxCostCredits) {
     throw new AppError(
@@ -261,6 +263,7 @@ export class RankCheckWorkflow extends WorkflowEntrypoint<
             runId,
             configId,
             billingCustomer,
+            domain,
             devices,
             serpDepth,
             trigger,

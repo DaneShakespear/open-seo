@@ -366,6 +366,7 @@ export async function runQueuedCheck(
         async () =>
           ctx.client.serp.rankCheckTaskPost({
             tasks: chunk,
+            targetDomain: ctx.domain,
             locationCode: ctx.locationCode,
             languageCode: ctx.languageCode,
             locationName: ctx.locationName,

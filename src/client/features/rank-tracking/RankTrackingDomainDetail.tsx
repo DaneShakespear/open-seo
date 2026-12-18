@@ -374,6 +374,7 @@ export function RankTrackingDomainDetail({
 
       {pendingCheck && (
         <CheckConfirmModal
+          domain={config.domain}
           keywordCount={pendingCheck.count}
           devices={config.devices}
           serpDepth={config.serpDepth}

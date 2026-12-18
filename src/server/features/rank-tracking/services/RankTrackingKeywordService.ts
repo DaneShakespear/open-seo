@@ -61,6 +61,7 @@ async function addKeywords(
       config.devices,
       config.serpDepth,
       scheduleInterval,
+      config.domain,
     );
     if (
       approval.kind === "credit_ceiling" &&
@@ -90,6 +91,7 @@ async function addKeywords(
       config.devices,
       config.serpDepth,
       scheduleInterval,
+      config.domain,
     );
     if (
       approval.maxEstimatedScheduledCheckCredits == null ||
@@ -152,6 +154,7 @@ async function estimateCost(
     config.devices,
     config.serpDepth,
     "live",
+    config.domain,
   );
   const scheduleInterval = isScheduledRankTrackingInterval(
     config.scheduleInterval,
@@ -177,6 +180,7 @@ async function estimateCost(
             config.devices,
             config.serpDepth,
             scheduleInterval,
+            config.domain,
           )
         : undefined,
   };
