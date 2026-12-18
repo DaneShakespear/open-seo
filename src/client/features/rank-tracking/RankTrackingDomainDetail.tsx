@@ -172,6 +172,7 @@ export function RankTrackingDomainDetail({
 
   const rows = resultsData?.rows;
   const run = resultsData?.run;
+  const coverage = resultsData?.coverage;
   const hasBothDevices = config.devices === "both";
   const { showDesktop, showMobile } = deviceVisibility(
     config.devices,
@@ -235,6 +236,19 @@ export function RankTrackingDomainDetail({
       )}
 
       <FreePlanAlert visible={isFreePlan} />
+
+      {coverage &&
+        run?.status === "completed" &&
+        coverage.observed < coverage.expected && (
+          <div className="alert alert-warning text-sm py-2" role="status">
+            <AlertTriangle className="size-4" />
+            <span>
+              Latest check saved {coverage.observed} of {coverage.expected}{" "}
+              device results. Missing results are unknown. Older observations
+              below are labeled Earlier check.
+            </span>
+          </div>
+        )}
 
       {/* Results card */}
       <div className="flex-1 flex flex-col min-w-0 border border-base-300 rounded-xl bg-base-100 overflow-hidden">

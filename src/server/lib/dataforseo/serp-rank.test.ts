@@ -24,13 +24,15 @@ const queueTask = {
   targetDomain: "example.com",
 };
 
-function taskGetResponse(items: SerpItem[]) {
+function taskGetResponse(items: SerpItem[], status = 20000) {
   return Response.json({
     status_code: 20000,
     tasks: [
       {
         id: "task-a",
-        status_code: 20000,
+        status_code: status,
+        status_message:
+          status === 40106 ? "Task completed with partial results." : "Ok.",
         cost: 0,
         path: ["v3", "serp", "google", "organic", "task_get", "advanced"],
         result: [{ items }],
@@ -39,12 +41,12 @@ function taskGetResponse(items: SerpItem[]) {
   });
 }
 
-function liveResponse(items: SerpItem[], cost: number) {
+function liveResponse(items: SerpItem[], cost: number, status = 20000) {
   return Response.json({
     status_code: 20000,
     tasks: [
       {
-        status_code: 20000,
+        status_code: status,
         cost,
         path: ["v3", "serp", "google", "organic", "live", "advanced"],
         result: [{ items }],
@@ -77,6 +79,55 @@ function completedRank(position: number, url: string, serpFeatures: string[]) {
 describe("rank extraction", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("retains a proven organic position from a partial response", async () => {
+    const response = taskGetResponse(
+      [
+        {
+          type: "organic",
+          rank_group: 3,
+          domain: "example.com",
+          url: "https://example.com/",
+        },
+      ],
+      40106,
+    );
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(response));
+    await expect(fetchRankCheckTaskResult(queueTask)).resolves.toEqual(
+      completedRank(3, "https://example.com/", ["organic"]),
+    );
+  });
+
+  it("does not turn a partial response without a match into a negative rank", async () => {
+    const response = taskGetResponse(
+      [{ type: "organic", rank_group: 1, domain: "other.com" }],
+      40106,
+    );
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(response));
+    await expect(fetchRankCheckTaskResult(queueTask)).resolves.toMatchObject({
+      status: "failed",
+      message: "Task completed with partial results.",
+    });
+  });
+
+  it("rejects an unresolved Google redirect instead of inventing absence", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        taskGetResponse([
+          {
+            type: "organic",
+            rank_group: 1,
+            domain: "google.com",
+            url: "https://google.com/goto?url=opaque",
+          },
+        ]),
+      ),
+    );
+    await expect(fetchRankCheckTaskResult(queueTask)).rejects.toThrow(
+      "unresolved Google",
+    );
   });
 
   it("uses the organic rank_group of a subdomain match", async () => {
@@ -183,6 +234,71 @@ describe("live rank check request", () => {
     vi.restoreAllMocks();
   });
 
+  it("retains a partial positive live rank and its actual charge", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          liveResponse(
+            [
+              {
+                type: "organic",
+                rank_group: 3,
+                domain: "example.com",
+                url: "https://example.com/",
+              },
+            ],
+            0.002,
+            40106,
+          ),
+        ),
+    );
+    const result = await fetchRankCheckSerp({
+      keyword: "alpha",
+      keywordId: "kw-1",
+      locationCode: 2840,
+      languageCode: "en",
+      device: "desktop",
+      targetDomain: "example.com",
+      depth: 20,
+    });
+    expect(result.data.position).toBe(3);
+    expect(result.billing.costUsd).toBe(0.002);
+  });
+
+  it("preserves billing on an unresolved live response without recording a false negative", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          liveResponse(
+            [
+              {
+                type: "organic",
+                rank_group: 1,
+                domain: "google.com",
+                url: "https://google.com/goto?url=opaque",
+              },
+            ],
+            0.002,
+          ),
+        ),
+    );
+    await expect(
+      fetchRankCheckSerp({
+        keyword: "alpha",
+        keywordId: "kw-1",
+        locationCode: 2840,
+        languageCode: "en",
+        device: "desktop",
+        targetDomain: "example.com",
+        depth: 20,
+      }),
+    ).rejects.toMatchObject({ billing: { costUsd: 0.002 } });
+  });
+
   it("sends the requested depth and neither retired crawl parameter", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       liveResponse(
@@ -221,6 +337,7 @@ describe("live rank check request", () => {
         device: "mobile",
         os: "android",
         depth: 20,
+        resolve_goto_urls: true,
       },
     ]);
     expect(result.data.position).toBe(2);

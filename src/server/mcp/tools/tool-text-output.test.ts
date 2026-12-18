@@ -236,6 +236,7 @@ describe("MCP tool text output (service-backed tools)", () => {
       },
       results: {
         run: { lastCheckedAt: "2026-07-01" },
+        coverage: { observed: 1, expected: 1 },
         rows: [
           {
             keyword: "seo tools",
@@ -253,9 +254,10 @@ describe("MCP tool text output (service-backed tools)", () => {
 
     const out = textContent(result);
     expect(out).toContain(
-      "keyword | desktop | prev (desktop) | mobile | prev (mobile)",
+      "keyword | desktop | desktop status | desktop observed | prev (desktop) | mobile | mobile status | mobile observed | prev (mobile)",
     );
-    expect(out).toContain("seo tools | 3 | 5 | 7 | —");
+    expect(out).toContain("seo tools | 3 | ranked | — | 5 | 7 | ranked | — | —");
+    expect(out).toContain("Latest attempt coverage: 1/1 device results");
   });
 
   it("get_rank_tracker surfaces the latest run failure", async () => {
@@ -270,6 +272,7 @@ describe("MCP tool text output (service-backed tools)", () => {
         lastSkipReason: "dataforseo_payment_required",
       },
       results: {
+        coverage: { observed: 0, expected: 1 },
         run: {
           id: "run_1",
           lastCheckedAt: null,

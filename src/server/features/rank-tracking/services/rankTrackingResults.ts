@@ -1,3 +1,4 @@
+import { reportedRunStatus } from "../rankReporting";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
 import { toSqliteTimestamp } from "@/server/features/rank-tracking/rankTrackingTimestamps";
 import { AppError } from "@/server/lib/errors";
@@ -24,6 +25,7 @@ export async function getLatestResults(
   comparePeriod: ComparePeriod = "7d",
 ): Promise<{
   rows: RankTrackingRow[];
+  coverage: { observed: number; expected: number };
   run: {
     id: string;
     lastCheckedAt: string | null;
@@ -125,6 +127,7 @@ export async function getLatestResults(
       previousPositions.get(
         `${snapshot.trackingKeywordId}:${snapshot.device}`,
       ) ?? null,
+      latestRun != null && snapshot.runId !== latestRun.id,
     );
 
     if (!latestStartedAt || snapshot.checkedAt > latestStartedAt) {
@@ -134,12 +137,27 @@ export async function getLatestResults(
 
   return {
     rows: [...rows.values()],
+    coverage: {
+      observed: currentSnapshots.filter(
+        (snapshot) =>
+          snapshot.runId === latestRun?.id &&
+          rows.has(snapshot.trackingKeywordId),
+      ).length,
+      expected: latestRun
+        ? (latestRun.keywordsTotal ?? activeKeywords.length) *
+          (config.devices === "both" ? 2 : 1)
+        : 0,
+    },
     run: latestRun
       ? {
           id: latestRun.id,
           lastCheckedAt: latestStartedAt,
-          status: latestRun.status,
-          errorMessage: latestRun.errorMessage,
+          status: reportedRunStatus(latestRun),
+          errorMessage:
+            latestRun.errorMessage ??
+            (latestRun.status === "completed" && latestRun.keywordsChecked === 0
+              ? "No observations were saved. This historical check has no ranking data."
+              : null),
         }
       : null,
   };
@@ -162,6 +180,8 @@ function createEmptyDeviceResult(
   previousPosition: number | null,
 ): RankTrackingDeviceResult {
   return {
+    checked: false,
+    checkedAt: null,
     position: null,
     previousPosition,
     rankingUrl: null,
@@ -172,8 +192,12 @@ function createEmptyDeviceResult(
 function toDeviceResult(
   snapshot: SnapshotRow,
   previousPosition: number | null,
+  isHistorical: boolean,
 ): RankTrackingDeviceResult {
   return {
+    checked: true,
+    checkedAt: snapshot.checkedAt,
+    isHistorical,
     position: snapshot.position,
     previousPosition,
     rankingUrl: snapshot.url,

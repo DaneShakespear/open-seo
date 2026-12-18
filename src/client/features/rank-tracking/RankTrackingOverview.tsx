@@ -21,7 +21,12 @@ const BUCKETS = [
   { key: "top3", label: "Top 3", color: "#16a34a" },
   { key: "top4to10", label: "4–10", color: "#2563eb" },
   { key: "top11to20", label: "11–20", color: "#f59e0b" },
-  { key: "notRanking", label: "Not in top 20", color: "#6b7280" },
+  { key: "beyond20", label: "Position 21+", color: "#a78bfa" },
+  {
+    key: "notRanking",
+    label: "Not found in returned organic results",
+    color: "#6b7280",
+  },
 ] as const;
 
 /** Narrowed recharts tooltip payload entry (typed `any` upstream). */
@@ -57,11 +62,17 @@ export function RankTrackingOverview({
         top4to10: p.top4to10,
         top11to20: p.top11to20,
         notRanking: p.notRanking,
+        beyond20: p.beyond20,
+        total: p.total,
+        expected: p.expected,
+        unknown: p.unknown,
       })),
     [trend],
   );
 
   const { containerRef, width } = useChartWidth();
+  const gaps = (trend ?? []).filter((p) => p.top3 === null);
+  const counts = [...new Set((trend ?? []).map((p) => p.expected))];
 
   return (
     <div className="px-4 pt-4 pb-4">
@@ -86,6 +97,23 @@ export function RankTrackingOverview({
           ))}
         </div>
 
+        <p className="text-xs text-base-content/60">
+          Organic positions only. Business panels, Maps and other SERP features
+          are excluded. Requested depth is a result limit, not a guarantee of
+          that many organic listings.
+        </p>
+        {gaps.length > 0 && (
+          <p role="status" className="text-xs text-warning">
+            {gaps.length} checks have missing data. Chart gaps are unknown, not
+            ranking losses.
+          </p>
+        )}
+        {counts.length > 1 && (
+          <p className="text-xs text-base-content/60">
+            Tracked keyword count changed ({Math.min(...counts)}–
+            {Math.max(...counts)}). Counts are not a fixed cohort.
+          </p>
+        )}
         {trendLoading ? (
           <div className="flex items-center justify-center p-8">
             <Loader2 className="size-4 animate-spin text-base-content/50" />
@@ -134,6 +162,7 @@ export function RankTrackingOverview({
                   width={28}
                 />
                 <Tooltip
+                  filterNull={false}
                   content={(props: TooltipContentProps<number, string>) => {
                     const { active, payload, label } = props;
                     if (
@@ -143,6 +172,14 @@ export function RankTrackingOverview({
                     ) {
                       return null;
                     }
+                    const point = chartData.find((p) => p.checkedAt === label);
+                    if (point?.top3 === null)
+                      return (
+                        <div className="rounded border bg-base-100 p-2 text-xs">
+                          {formatDateTick(label)}: Missing data ({point.total}/
+                          {point.expected} observed). No ranking inferred.
+                        </div>
+                      );
                     const byKey = new Map(
                       payload.map((p: PayloadEntry) => [
                         String(p.dataKey),
@@ -156,7 +193,9 @@ export function RankTrackingOverview({
                 {BUCKETS.map((b) => (
                   <Area
                     key={b.key}
-                    type="monotone"
+                    type="linear"
+                    connectNulls={false}
+                    dot={{ r: 2 }}
                     dataKey={b.key}
                     name={b.label}
                     stackId="positions"

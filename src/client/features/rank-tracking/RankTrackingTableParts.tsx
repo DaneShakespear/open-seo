@@ -60,9 +60,31 @@ export function DeviceRankCell({
 }) {
   const { position, previousPosition } = result;
 
+  if (result.checked === false)
+    return <span className="text-warning text-xs">Unknown</span>;
+
+  if (result.isHistorical) {
+    return (
+      <span
+        className="inline-flex flex-wrap items-center gap-1 text-xs"
+        title="The latest attempt did not replace this saved observation. Its date is shown below."
+      >
+        <span className="font-mono">{position ?? "Not found"}</span>
+        <span className="text-warning">Earlier check</span>
+      </span>
+    );
+  }
+
   // Nothing at all
   if (position === null && previousPosition === null) {
-    return <span className="text-base-content/40">-</span>;
+    return (
+      <span
+        className="text-base-content/50 text-xs"
+        title="Checked; not found in returned organic results"
+      >
+        Not found
+      </span>
+    );
   }
 
   // Was ranking, now lost
@@ -74,7 +96,7 @@ export function DeviceRankCell({
         </span>
         <span className="text-base-content/30">→</span>
         <span className="font-mono rounded px-1.5 py-0.5 text-xs font-semibold bg-error/20 text-error">
-          lost
+          not found
         </span>
       </span>
     );
@@ -187,6 +209,8 @@ export function buildRankTrackingExport(
     ...(showDesktop
       ? [
           "Desktop Position",
+          "Desktop Status",
+          "Desktop Checked At",
           "Desktop Change",
           "Desktop URL",
           "Desktop SERP Features",
@@ -195,6 +219,8 @@ export function buildRankTrackingExport(
     ...(showMobile
       ? [
           "Mobile Position",
+          "Mobile Status",
+          "Mobile Checked At",
           "Mobile Change",
           "Mobile URL",
           "Mobile SERP Features",
@@ -211,7 +237,17 @@ export function buildRankTrackingExport(
     ...(showDesktop
       ? [
           row.desktop.position ?? "",
-          csvChange(row.desktop.position, row.desktop.previousPosition),
+          row.desktop.checked === false
+            ? "Unknown"
+            : row.desktop.isHistorical
+              ? `Earlier observation (${row.desktop.position === null ? "not found" : "ranked"})`
+              : row.desktop.position === null
+                ? "Not found in returned organic results"
+                : "Ranked",
+          row.desktop.checkedAt ?? "",
+          row.desktop.checked === false || row.desktop.isHistorical
+            ? ""
+            : csvChange(row.desktop.position, row.desktop.previousPosition),
           row.desktop.rankingUrl ?? "",
           row.desktop.serpFeatures.join(", "),
         ]
@@ -219,7 +255,17 @@ export function buildRankTrackingExport(
     ...(showMobile
       ? [
           row.mobile.position ?? "",
-          csvChange(row.mobile.position, row.mobile.previousPosition),
+          row.mobile.checked === false
+            ? "Unknown"
+            : row.mobile.isHistorical
+              ? `Earlier observation (${row.mobile.position === null ? "not found" : "ranked"})`
+              : row.mobile.position === null
+                ? "Not found in returned organic results"
+                : "Ranked",
+          row.mobile.checkedAt ?? "",
+          row.mobile.checked === false || row.mobile.isHistorical
+            ? ""
+            : csvChange(row.mobile.position, row.mobile.previousPosition),
           row.mobile.rankingUrl ?? "",
           row.mobile.serpFeatures.join(", "),
         ]
