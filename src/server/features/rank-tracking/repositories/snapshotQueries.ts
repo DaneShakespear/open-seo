@@ -29,9 +29,10 @@ function cutoffTimestamp(sinceDays: number): string {
 }
 
 /**
- * Flat per-keyword position series across completed runs, ordered oldest first.
- * `checked` distinguishes a saved null (not found in returned organic results)
- * from a missing observation. Terminal full-run dates remain explicit gaps.
+ * Flat per-keyword position series across completed and failed full runs,
+ * ordered oldest first. `checked` distinguishes a saved observation from a
+ * missing one. A saved null is not by itself a confirmed miss: `outcome` says
+ * whether the check missed, could not be read, or predates that distinction.
  */
 export async function getKeywordHistory(
   configId: string,
@@ -45,6 +46,7 @@ export async function getKeywordHistory(
           device: sql<"desktop" | "mobile">`${device}`,
           checkedAt: rankCheckRuns.startedAt,
           position: rankSnapshots.position,
+          outcome: rankSnapshots.outcome,
           snapshotId: rankSnapshots.id,
         })
         .from(rankCheckRuns)
@@ -117,8 +119,10 @@ export async function getConfigTrend(
       top3: sql<number>`sum(case when ${rankSnapshots.position} between 1 and 3 then 1 else 0 end)`,
       top4to10: sql<number>`sum(case when ${rankSnapshots.position} between 4 and 10 then 1 else 0 end)`,
       top11to20: sql<number>`sum(case when ${rankSnapshots.position} between 11 and 20 then 1 else 0 end)`,
-      notFound: sql<number>`sum(case when ${rankSnapshots.id} is not null and ${rankSnapshots.position} is null then 1 else 0 end)`,
       beyond20: sql<number>`sum(case when ${rankSnapshots.position} > 20 then 1 else 0 end)`,
+      notRanking: sql<number>`sum(case when ${rankSnapshots.position} is null and ${rankSnapshots.outcome} = 'not_ranking' then 1 else 0 end)`,
+      unverified: sql<number>`sum(case when ${rankSnapshots.position} is null and ${rankSnapshots.outcome} = 'unverified' then 1 else 0 end)`,
+      unknown: sql<number>`sum(case when ${rankSnapshots.id} is not null and ${rankSnapshots.position} is null and (${rankSnapshots.outcome} is null or ${rankSnapshots.outcome} not in ('not_ranking', 'unverified')) then 1 else 0 end)`,
     })
     .from(rankCheckRuns)
     .leftJoin(
@@ -174,6 +178,7 @@ export async function getPositionMatrix(
       checkedAt: rankCheckRuns.startedAt,
       trackingKeywordId: rankSnapshots.trackingKeywordId,
       position: rankSnapshots.position,
+      outcome: rankSnapshots.outcome,
     })
     .from(rankCheckRuns)
     .leftJoin(
@@ -236,6 +241,7 @@ export async function getSnapshotsForConfig(
       position: rankSnapshots.position,
       url: rankSnapshots.url,
       serpFeatures: rankSnapshots.serpFeatures,
+      outcome: rankSnapshots.outcome,
       checkedAt: rankSnapshots.checkedAt,
     })
     .from(rankSnapshots)
@@ -312,6 +318,7 @@ export async function getEarliestSnapshotsForKeywords(
         position: rankSnapshots.position,
         url: rankSnapshots.url,
         serpFeatures: rankSnapshots.serpFeatures,
+        outcome: rankSnapshots.outcome,
         checkedAt: rankSnapshots.checkedAt,
       })
       .from(rankSnapshots)

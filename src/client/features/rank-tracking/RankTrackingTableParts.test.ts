@@ -15,6 +15,8 @@ const base = {
   previousPosition: 4,
   rankingUrl: null,
   serpFeatures: [],
+  outcome: "not_ranking" as const,
+  previousOutcome: "ranked" as const,
 };
 describe("rank observation reporting", () => {
   it("labels an earlier observation and suppresses its apparent current movement", () => {
@@ -49,7 +51,14 @@ describe("rank observation reporting", () => {
     expect(html).not.toContain("lost");
     expect(
       renderToStaticMarkup(
-        createElement(DeviceRankCell, { result: { ...base, checked: true } }),
+        createElement(DeviceRankCell, {
+          result: {
+            ...base,
+            checked: true,
+            outcome: "not_ranking",
+            previousOutcome: "ranked",
+          },
+        }),
       ),
     ).toContain("not found");
   });

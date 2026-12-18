@@ -137,6 +137,7 @@ function makeKeywordColumn(
 
 function makeDeviceColumn(
   device: "desktop" | "mobile",
+  serpDepth: number,
 ): ColumnDef<RankTrackingRow> {
   const id = device === "desktop" ? "desktopPosition" : "mobilePosition";
   return {
@@ -149,7 +150,7 @@ function makeDeviceColumn(
     maxSize: 140,
     cell: ({ row }) => (
       <div>
-        <DeviceRankCell result={row.original[device]} />
+        <DeviceRankCell result={row.original[device]} serpDepth={serpDepth} />
         {row.original[device].checkedAt && (
           <div
             className="text-[10px] text-base-content/50"
@@ -218,6 +219,7 @@ export function useRankTrackingColumns(options: {
   selectAnchorRef: MutableRefObject<SelectionAnchor | null>;
   onKeywordClick: (row: RankTrackingRow) => void;
   locationName?: string | null;
+  serpDepth: number;
 }): ColumnDef<RankTrackingRow>[] {
   const {
     showDesktop,
@@ -226,6 +228,7 @@ export function useRankTrackingColumns(options: {
     selectAnchorRef,
     onKeywordClick,
     locationName,
+    serpDepth,
   } = options;
   const locationLabel = locationName
     ? formatLocationLabel(locationName, 2)
@@ -236,11 +239,11 @@ export function useRankTrackingColumns(options: {
       makeKeywordColumn(onKeywordClick),
     ];
     if (showDesktop) {
-      cols.push(makeDeviceColumn("desktop"));
+      cols.push(makeDeviceColumn("desktop", serpDepth));
       cols.push(makeUrlColumn("desktop", domain));
     }
     if (showMobile) {
-      cols.push(makeDeviceColumn("mobile"));
+      cols.push(makeDeviceColumn("mobile", serpDepth));
       cols.push(makeUrlColumn("mobile", domain));
     }
     cols.push(makeVolumeColumn(locationLabel), kdColumn, cpcColumn);
@@ -258,5 +261,6 @@ export function useRankTrackingColumns(options: {
     selectAnchorRef,
     onKeywordClick,
     locationLabel,
+    serpDepth,
   ]);
 }

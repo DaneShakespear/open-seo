@@ -16,18 +16,7 @@ import {
   TrendRangeToggle,
   useChartWidth,
 } from "./RankTrackingTrendChart";
-
-const BUCKETS = [
-  { key: "top3", label: "Top 3", color: "#16a34a" },
-  { key: "top4to10", label: "4–10", color: "#2563eb" },
-  { key: "top11to20", label: "11–20", color: "#f59e0b" },
-  { key: "beyond20", label: "Position 21+", color: "#a78bfa" },
-  {
-    key: "notRanking",
-    label: "Not found in returned organic results",
-    color: "#6b7280",
-  },
-] as const;
+import { distributionBuckets, type DistributionBucket } from "./rankDisplay";
 
 /** Narrowed recharts tooltip payload entry (typed `any` upstream). */
 interface PayloadEntry {
@@ -39,11 +28,14 @@ export function RankTrackingOverview({
   device,
   projectId,
   configId,
+  serpDepth,
 }: {
   device: "desktop" | "mobile";
   projectId: string;
   configId: string;
+  serpDepth: number;
 }) {
+  const buckets = useMemo(() => distributionBuckets(serpDepth), [serpDepth]);
   const [sinceDays, setSinceDays] = useState(730);
 
   const { data: trend, isLoading: trendLoading } = useQuery({
@@ -61,8 +53,9 @@ export function RankTrackingOverview({
         top3: p.top3,
         top4to10: p.top4to10,
         top11to20: p.top11to20,
+        rankedDeeper: p.rankedDeeper ?? p.beyond20,
         notRanking: p.notRanking,
-        beyond20: p.beyond20,
+        unverified: p.unverified,
         total: p.total,
         expected: p.expected,
         unknown: p.unknown,
@@ -83,7 +76,7 @@ export function RankTrackingOverview({
         </div>
 
         <div className="flex flex-wrap gap-x-3 gap-y-1">
-          {BUCKETS.map((b) => (
+          {buckets.map((b) => (
             <span
               key={b.key}
               className="inline-flex items-center gap-1 text-[11px] text-base-content/60"
@@ -186,11 +179,17 @@ export function RankTrackingOverview({
                         typeof p.value === "number" ? p.value : 0,
                       ]),
                     );
-                    return <DistributionTooltip label={label} byKey={byKey} />;
+                    return (
+                      <DistributionTooltip
+                        label={label}
+                        byKey={byKey}
+                        buckets={buckets}
+                      />
+                    );
                   }}
                   cursor={{ stroke: "rgba(150,150,150,0.3)" }}
                 />
-                {BUCKETS.map((b) => (
+                {buckets.map((b) => (
                   <Area
                     key={b.key}
                     type="linear"
@@ -217,9 +216,11 @@ export function RankTrackingOverview({
 function DistributionTooltip({
   label,
   byKey,
+  buckets,
 }: {
   label: number;
   byKey: Map<string, number>;
+  buckets: DistributionBucket[];
 }) {
   return (
     <div className="rounded-md border border-base-300 bg-base-100 px-3 py-2 shadow-sm space-y-0.5">
@@ -230,7 +231,7 @@ function DistributionTooltip({
           year: "numeric",
         })}
       </p>
-      {BUCKETS.map((b) => (
+      {buckets.map((b) => (
         <p key={b.key} className="text-xs flex items-center gap-1.5">
           <span
             className="size-2 rounded-sm"

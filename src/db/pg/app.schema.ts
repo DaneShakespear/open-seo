@@ -324,9 +324,14 @@ export const rankSnapshots = pgTable(
     trackingKeywordId: text("tracking_keyword_id").notNull(),
     keyword: text("keyword").notNull(),
     device: text("device", { enum: ["desktop", "mobile"] }).notNull(),
-    position: integer("position"), // null = not found in top 20
+    position: integer("position"), // null when there is no confirmed organic rank
     url: text("url"),
     serpFeatures: text("serp_features"), // JSON array of feature type strings
+    // ranked | not_ranking | unverified. Null on rows written before the
+    // column existed; those nulls stay unknown and are not backfilled.
+    outcome: text("outcome", {
+      enum: ["ranked", "not_ranking", "unverified"],
+    }),
     checkedAt: timestampColumn("checked_at").notNull().default(isoNow),
   },
   (table) => [

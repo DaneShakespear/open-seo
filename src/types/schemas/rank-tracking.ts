@@ -3,7 +3,10 @@ import { z } from "zod";
 import { rankTrackingConfigs } from "@/db/schema";
 import { isSupportedLanguageCode } from "@/shared/keyword-locations";
 import { MAX_TRACKED_KEYWORD_LENGTH } from "@/shared/rank-tracking";
+import type { RankSnapshotOutcome } from "@/shared/rankOutcome";
 import { domainField } from "@/types/schemas/domain";
+
+export type { RankSnapshotOutcome };
 
 // ---------------------------------------------------------------------------
 // DB-derived types
@@ -36,6 +39,8 @@ export interface RankTrackingDeviceResult {
   previousPosition: number | null;
   rankingUrl: string | null;
   serpFeatures: string[];
+  outcome: RankSnapshotOutcome;
+  previousOutcome: RankSnapshotOutcome;
 }
 
 export interface RankTrackingRow {

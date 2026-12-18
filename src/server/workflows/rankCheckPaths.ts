@@ -24,6 +24,14 @@ const SINGLE_ATTEMPT_STEP_CONFIG = {
   timeout: "2 minutes" as const,
 };
 
+// Live organic calls ask DataForSEO to resolve goto URLs. That adds up to
+// 40s and the provider caps the whole call at 260s, so the step has to outlast
+// the 270s HTTP budget on those requests. Queued task_post returns immediately.
+const LIVE_RANK_STEP_CONFIG = {
+  retries: { limit: 0, delay: "1 second" as const },
+  timeout: "6 minutes" as const,
+};
+
 type KeywordEntry = { id: string; keyword: string };
 type RankCheckResultWithDevice = RankCheckResult & {
   device: "desktop" | "mobile";
@@ -40,6 +48,7 @@ function mapResultsToSnapshotRows(
     device: r.device,
     position: r.position,
     url: r.url,
+    outcome: r.outcome,
     serpFeatures:
       r.serpFeatures.length > 0 ? JSON.stringify(r.serpFeatures) : null,
   }));
@@ -161,7 +170,7 @@ async function checkBatchLive(
 /**
  * Check keywords via Live API, parallel devices per keyword, real-time progress.
  * Snapshots are written incrementally after each batch so partial results
- * survive batch failures. ~6s per keyword batch.
+ * survive batch failures. Goto resolution can hold a batch for a few minutes.
  * Billing is handled per-call by the metered client.
  */
 export async function runLiveCheck(
@@ -178,7 +187,7 @@ export async function runLiveCheck(
     const batchResult = await pgStep(
       step,
       `live-batch-${batchIndex}`,
-      SINGLE_ATTEMPT_STEP_CONFIG,
+      LIVE_RANK_STEP_CONFIG,
       async () => {
         const result = await checkBatchLive(ctx, batchTasks);
         // Progress for the UI; finalize recounts from the DB anyway.
@@ -462,7 +471,7 @@ export async function runQueuedCheck(
     const result = await pgStep(
       step,
       `fallback-batch-${batchIndex}`,
-      SINGLE_ATTEMPT_STEP_CONFIG,
+      LIVE_RANK_STEP_CONFIG,
       () => checkBatchLive(ctx, batch),
     );
     stats.fallbackChecked += result.checkedTasks;

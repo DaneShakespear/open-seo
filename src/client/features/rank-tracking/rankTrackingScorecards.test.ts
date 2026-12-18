@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
+  RankSnapshotOutcome,
   RankTrackingDeviceResult,
   RankTrackingRow,
 } from "@/types/schemas/rank-tracking";
@@ -8,8 +9,18 @@ import { computeScorecards } from "./rankTrackingScorecards";
 function device(
   position: number | null,
   previousPosition: number | null,
+  outcome?: RankSnapshotOutcome,
+  previousOutcome?: RankSnapshotOutcome,
 ): RankTrackingDeviceResult {
-  return { position, previousPosition, rankingUrl: null, serpFeatures: [] };
+  return {
+    position,
+    previousPosition,
+    rankingUrl: null,
+    serpFeatures: [],
+    outcome: outcome ?? (position != null ? "ranked" : "not_ranking"),
+    previousOutcome:
+      previousOutcome ?? (previousPosition != null ? "ranked" : "unknown"),
+  };
 }
 
 function row(
@@ -87,5 +98,17 @@ describe("computeScorecards", () => {
     const result = computeScorecards(rows, "desktop");
     expect(result.improved).toBe(2);
     expect(result.declined).toBe(2);
+  });
+
+  it("does not treat unverified or unknown checks as a lost ranking", () => {
+    const rows = [
+      row(device(null, 4, "unverified", "ranked")),
+      row(device(null, 6, "unknown", "ranked")),
+    ];
+    const result = computeScorecards(rows, "desktop");
+    expect(result.ranking).toBe(0);
+    expect(result.declined).toBe(0);
+    expect(result.improved).toBe(0);
+    expect(result.rankingDelta).toBe(0);
   });
 });

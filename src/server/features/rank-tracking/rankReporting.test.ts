@@ -8,7 +8,9 @@ const row = {
   top3: 1,
   top4to10: 2,
   top11to20: 3,
-  notFound: 35,
+  notRanking: 35,
+  unverified: 0,
+  unknown: 0,
   beyond20: 2,
 };
 describe("rank reporting", () => {

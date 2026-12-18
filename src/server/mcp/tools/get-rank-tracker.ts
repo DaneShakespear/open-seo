@@ -45,6 +45,9 @@ const RANK_RESULT_COLUMNS: McpTableColumn<unknown>[] = [
 function observationStatus(row: unknown, device: "desktop" | "mobile") {
   if (readPath(row, device, "checked") === false) return "unknown";
   if (readPath(row, device, "isHistorical") === true) return "earlier check";
+  const outcome = readPath(row, device, "outcome");
+  if (outcome === "unverified") return "unverified";
+  if (outcome === "unknown") return "unknown";
   return readPath(row, device, "position") == null
     ? "not found in returned organic results"
     : "ranked";

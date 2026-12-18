@@ -7,6 +7,7 @@ import { getLatestResults } from "@/server/features/rank-tracking/services/rankT
 import { AppError, asAppError } from "@/server/lib/errors";
 import { captureServerEvent } from "@/server/lib/posthog";
 import { requireProjectContext } from "@/serverFunctions/middleware";
+import { readRankOutcome } from "@/shared/rankOutcome";
 import {
   getConfigsSchema,
   createConfigSchema,
@@ -21,6 +22,7 @@ import {
   getKeywordHistorySchema,
   getConfigTrendSchema,
   getPositionMatrixSchema,
+  type RankSnapshotOutcome,
 } from "@/types/schemas/rank-tracking";
 
 export interface RankKeywordHistoryPoint {
@@ -28,6 +30,7 @@ export interface RankKeywordHistoryPoint {
   checkedAt: string;
   position: number | null;
   checked: boolean;
+  outcome: RankSnapshotOutcome;
 }
 
 export interface RankConfigTrendPoint {
@@ -39,8 +42,10 @@ export interface RankConfigTrendPoint {
   top3: number | null;
   top4to10: number | null;
   top11to20: number | null;
-  notRanking: number | null;
+  rankedDeeper: number | null;
   beyond20: number | null;
+  notRanking: number | null;
+  unverified: number | null;
 }
 
 export interface RankPositionMatrixCell {
@@ -48,6 +53,7 @@ export interface RankPositionMatrixCell {
   checkedAt: string;
   trackingKeywordId: string | null;
   position: number | null;
+  outcome: RankSnapshotOutcome;
 }
 
 async function requireConfig(configId: string, projectId: string) {
@@ -280,11 +286,20 @@ export const getRankKeywordHistory = createServerFn({ method: "POST" })
   .validator(getKeywordHistorySchema)
   .handler(async ({ data, context }): Promise<RankKeywordHistoryPoint[]> => {
     await requireConfig(data.configId, context.projectId);
-    return RankTrackingRepository.getKeywordHistory(
+    const rows = await RankTrackingRepository.getKeywordHistory(
       data.configId,
       data.trackingKeywordId,
       data.sinceDays,
     );
+    return rows.map((row) => ({
+      device: row.device,
+      checkedAt: row.checkedAt,
+      position: row.position,
+      checked: row.checked,
+      outcome: row.checked
+        ? readRankOutcome(row.outcome, row.position)
+        : "unknown",
+    }));
   });
 
 export const getRankConfigTrend = createServerFn({ method: "POST" })
@@ -305,9 +320,19 @@ export const getRankPositionMatrix = createServerFn({ method: "POST" })
   .validator(getPositionMatrixSchema)
   .handler(async ({ data, context }): Promise<RankPositionMatrixCell[]> => {
     await requireConfig(data.configId, context.projectId);
-    return RankTrackingRepository.getPositionMatrix(
+    const cells = await RankTrackingRepository.getPositionMatrix(
       data.configId,
       data.device,
       data.runLimit,
     );
+    return cells.map((cell) => ({
+      runId: cell.runId,
+      checkedAt: cell.checkedAt,
+      trackingKeywordId: cell.trackingKeywordId,
+      position: cell.position,
+      outcome:
+        cell.trackingKeywordId === null
+          ? "unknown"
+          : readRankOutcome(cell.outcome, cell.position),
+    }));
   });

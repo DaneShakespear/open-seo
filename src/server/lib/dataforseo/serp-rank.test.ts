@@ -5,6 +5,7 @@ vi.mock("@/server/lib/runtime-env", () => ({
 }));
 
 import {
+  fetchLiveSerp,
   fetchRankCheckSerp,
   fetchRankCheckTaskResult,
 } from "@/server/lib/dataforseo/serp";
@@ -72,6 +73,7 @@ function completedRank(position: number, url: string, serpFeatures: string[]) {
       position,
       url,
       serpFeatures,
+      outcome: "ranked" as const,
     },
   };
 }
@@ -111,7 +113,7 @@ describe("rank extraction", () => {
     });
   });
 
-  it("rejects an unresolved Google redirect instead of inventing absence", async () => {
+  it("stores an unresolved Google redirect as unverified instead of inventing absence", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>().mockResolvedValue(
@@ -125,9 +127,10 @@ describe("rank extraction", () => {
         ]),
       ),
     );
-    await expect(fetchRankCheckTaskResult(queueTask)).rejects.toThrow(
-      "unresolved Google",
-    );
+    await expect(fetchRankCheckTaskResult(queueTask)).resolves.toMatchObject({
+      status: "completed",
+      result: { position: null, outcome: "unverified" },
+    });
   });
 
   it("uses the organic rank_group of a subdomain match", async () => {
@@ -227,6 +230,57 @@ describe("rank extraction", () => {
       completedRank(6, "https://www.example.com/clinic", ["organic"]),
     );
   });
+
+  it("keeps a provider task failure distinct from a confirmed miss", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          status_code: 20000,
+          tasks: [
+            {
+              id: "task-a",
+              status_code: 50000,
+              status_message: "Internal Error.",
+            },
+          ],
+        }),
+      ),
+    );
+
+    await expect(fetchRankCheckTaskResult(queueTask)).resolves.toMatchObject({
+      status: "failed",
+      message: "Internal Error.",
+    });
+  });
+
+  it("stores an opaque google goto from a completed task as unverified", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        taskGetResponse([
+          {
+            type: "organic",
+            rank_group: 1,
+            domain: "google.com",
+            url: "https://www.google.com/goto?url=opaque-token",
+          },
+        ]),
+      ),
+    );
+
+    await expect(fetchRankCheckTaskResult(queueTask)).resolves.toEqual({
+      status: "completed",
+      result: {
+        keywordId: "kw-1",
+        keyword: "alpha",
+        position: null,
+        url: null,
+        serpFeatures: ["organic"],
+        outcome: "unverified",
+      },
+    });
+  });
 });
 
 describe("live rank check request", () => {
@@ -237,22 +291,20 @@ describe("live rank check request", () => {
   it("retains a partial positive live rank and its actual charge", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(
-          liveResponse(
-            [
-              {
-                type: "organic",
-                rank_group: 3,
-                domain: "example.com",
-                url: "https://example.com/",
-              },
-            ],
-            0.002,
-            40106,
-          ),
+      vi.fn<typeof fetch>().mockResolvedValue(
+        liveResponse(
+          [
+            {
+              type: "organic",
+              rank_group: 3,
+              domain: "example.com",
+              url: "https://example.com/",
+            },
+          ],
+          0.002,
+          40106,
         ),
+      ),
     );
     const result = await fetchRankCheckSerp({
       keyword: "alpha",
@@ -267,36 +319,35 @@ describe("live rank check request", () => {
     expect(result.billing.costUsd).toBe(0.002);
   });
 
-  it("preserves billing on an unresolved live response without recording a false negative", async () => {
+  it("stores an unresolved live response as unverified and keeps its charge", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(
-          liveResponse(
-            [
-              {
-                type: "organic",
-                rank_group: 1,
-                domain: "google.com",
-                url: "https://google.com/goto?url=opaque",
-              },
-            ],
-            0.002,
-          ),
+      vi.fn<typeof fetch>().mockResolvedValue(
+        liveResponse(
+          [
+            {
+              type: "organic",
+              rank_group: 1,
+              domain: "google.com",
+              url: "https://google.com/goto?url=opaque",
+            },
+          ],
+          0.002,
         ),
+      ),
     );
-    await expect(
-      fetchRankCheckSerp({
-        keyword: "alpha",
-        keywordId: "kw-1",
-        locationCode: 2840,
-        languageCode: "en",
-        device: "desktop",
-        targetDomain: "example.com",
-        depth: 20,
-      }),
-    ).rejects.toMatchObject({ billing: { costUsd: 0.002 } });
+    const result = await fetchRankCheckSerp({
+      keyword: "alpha",
+      keywordId: "kw-1",
+      locationCode: 2840,
+      languageCode: "en",
+      device: "desktop",
+      targetDomain: "example.com",
+      depth: 20,
+    });
+    expect(result.data.outcome).toBe("unverified");
+    expect(result.data.position).toBeNull();
+    expect(result.billing.costUsd).toBe(0.002);
   });
 
   it("sends the requested depth and neither retired crawl parameter", async () => {
@@ -341,6 +392,7 @@ describe("live rank check request", () => {
       },
     ]);
     expect(result.data.position).toBe(2);
+    expect(result.data.outcome).toBe("ranked");
     expect(result.data.url).toBe("https://shop.example.com/boots");
     expect(result.billing.costUsd).toBe(0.0035);
   });
@@ -381,5 +433,32 @@ describe("live rank check request", () => {
 
     expect(result.data.position).toBeNull();
     expect(result.data.url).toBeNull();
+    expect(result.data.outcome).toBe("not_ranking");
+  });
+
+  it("does not enable goto resolution on the interactive SERP read", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      liveResponse(
+        [
+          {
+            type: "organic",
+            rank_group: 1,
+            domain: "example.com",
+            url: "https://example.com/",
+          },
+        ],
+        0.002,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchLiveSerp({
+      keyword: "podiatry clinic",
+      locationCode: 2840,
+      languageCode: "en",
+    });
+
+    const parsed = parseDataforseoRequestBody(fetchMock.mock.calls[0]?.[1]);
+    expect(JSON.stringify(parsed)).not.toContain("resolve_goto_urls");
   });
 });

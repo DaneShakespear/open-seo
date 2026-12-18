@@ -1,4 +1,7 @@
-import type { RankTrackingRow } from "@/types/schemas/rank-tracking";
+import type {
+  RankSnapshotOutcome,
+  RankTrackingRow,
+} from "@/types/schemas/rank-tracking";
 
 // Approximate organic CTR by position (index = position; aggregate industry
 // curves). Only used to weight the visibility metric, so relative weights
@@ -8,6 +11,10 @@ const CTR_BY_POSITION = [
   0.016, 0.014, 0.012, 0.011, 0.01, 0.009, 0.008, 0.007, 0.006,
 ];
 const TOP_CTR = CTR_BY_POSITION[1];
+
+function isUnclear(outcome: RankSnapshotOutcome): boolean {
+  return outcome === "unverified" || outcome === "unknown";
+}
 
 function ctr(position: number | null): number {
   if (position === null || position < 1) return 0;
@@ -36,9 +43,10 @@ interface Scorecards {
  * Portfolio scorecards from the already-loaded latest results for one device.
  * `ranking` counts keywords found within the tracked depth (a non-null
  * position) — unlike an average, it correctly drops when keywords fall out.
- * Improved/declined use the same 4-case null rules as DeviceRankCell: a "new"
- * entry counts as improved, a "lost" ranking counts as declined, and we never
- * subtract through a null.
+ * Improved/declined use the same rules as DeviceRankCell: a new confirmed rank
+ * counts as improved, a confirmed miss after a rank counts as declined.
+ * Unverified and unknown checks are neither, and they are left out of visibility
+ * so a wrapper we could not read does not look like a lost ranking.
  */
 export function computeScorecards(
   rows: RankTrackingRow[],
@@ -55,34 +63,39 @@ export function computeScorecards(
   let visVolume = 0; // Σ volume over keywords with known volume
 
   for (const row of rows) {
-    const { position, previousPosition } = row[device];
+    const { position, previousPosition, outcome, previousOutcome } =
+      row[device];
+    const currentUnclear = isUnclear(outcome);
+    const previousUnclear = isUnclear(previousOutcome);
 
-    if (position !== null) {
+    if (position !== null && !currentUnclear) {
       countCurrent += 1;
       if (position <= 3) top3 += 1;
       if (position <= 10) top10 += 1;
     }
-    if (previousPosition !== null) {
+    if (previousPosition !== null && !previousUnclear && !currentUnclear) {
       countPrevious += 1;
     }
 
-    if (row.searchVolume != null && row.searchVolume > 0) {
+    if (!currentUnclear && row.searchVolume != null && row.searchVolume > 0) {
       visVolume += row.searchVolume;
       visNumCurrent += row.searchVolume * ctr(position);
-      visNumPrevious += row.searchVolume * ctr(previousPosition);
+      visNumPrevious +=
+        row.searchVolume * (previousUnclear ? 0 : ctr(previousPosition));
     }
 
-    // 4-case change classification (mirrors DeviceRankCell)
-    if (position === null && previousPosition === null) {
-      // nothing tracked — neither improved nor declined
+    if (currentUnclear) continue;
+
+    if (position === null && (previousPosition === null || previousUnclear)) {
+      // confirmed miss with nothing trustworthy before it
     } else if (position === null) {
-      declined += 1; // was ranking, now lost
-    } else if (previousPosition === null) {
-      improved += 1; // new entry
+      declined += 1;
+    } else if (previousPosition === null || previousUnclear) {
+      improved += 1;
     } else if (previousPosition - position > 0) {
-      improved += 1; // moved up
+      improved += 1;
     } else if (previousPosition - position < 0) {
-      declined += 1; // moved down
+      declined += 1;
     }
   }
 

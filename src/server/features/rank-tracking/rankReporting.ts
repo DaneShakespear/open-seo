@@ -7,8 +7,10 @@ export function toRankConfigTrendPoint(row: {
   top3: number;
   top4to10: number;
   top11to20: number;
-  notFound: number;
   beyond20: number;
+  notRanking: number;
+  unverified: number;
+  unknown: number;
 }) {
   const total = Number(row.total) || 0;
   const expected = Number(row.expected) || 0;
@@ -18,12 +20,18 @@ export function toRankConfigTrendPoint(row: {
     checkedAt: row.checkedAt,
     total,
     expected,
-    unknown: Math.max(0, expected - total),
+    // Incomplete runs are chart gaps. A complete run can still contain
+    // legacy nulls whose outcome was never stored; those stay unknown.
+    unknown: complete
+      ? Number(row.unknown) || 0
+      : Math.max(0, expected - total),
     top3: complete ? Number(row.top3) || 0 : null,
     top4to10: complete ? Number(row.top4to10) || 0 : null,
     top11to20: complete ? Number(row.top11to20) || 0 : null,
-    notRanking: complete ? Number(row.notFound) || 0 : null,
+    notRanking: complete ? Number(row.notRanking) || 0 : null,
+    unverified: complete ? Number(row.unverified) || 0 : null,
     beyond20: complete ? Number(row.beyond20) || 0 : null,
+    rankedDeeper: complete ? Number(row.beyond20) || 0 : null,
   };
 }
 

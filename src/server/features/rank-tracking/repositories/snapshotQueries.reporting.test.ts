@@ -13,7 +13,7 @@ beforeAll(async () => {
     CREATE TABLE rank_tracking_configs (id TEXT PRIMARY KEY, devices TEXT);
     CREATE TABLE rank_tracking_keywords (id TEXT PRIMARY KEY, config_id TEXT, created_at TEXT);
     CREATE TABLE rank_check_runs (id TEXT PRIMARY KEY, config_id TEXT, status TEXT, keywords_total INTEGER, is_subset_run INTEGER, started_at TEXT);
-    CREATE TABLE rank_snapshots (id INTEGER PRIMARY KEY, run_id TEXT, tracking_keyword_id TEXT, device TEXT, position INTEGER, checked_at TEXT);
+    CREATE TABLE rank_snapshots (id INTEGER PRIMARY KEY, run_id TEXT, tracking_keyword_id TEXT, device TEXT, position INTEGER, outcome TEXT, checked_at TEXT);
     INSERT INTO rank_tracking_configs VALUES ('cfg', 'both');
     INSERT INTO rank_tracking_keywords VALUES ('kw', 'cfg', '2026-01-01 00:00:00');
     INSERT INTO rank_check_runs VALUES
@@ -25,11 +25,11 @@ beforeAll(async () => {
       ('subset', 'cfg', 'completed', 1, 1, '2026-11-18 00:00:00'),
       ('other', 'other', 'completed', 1, 0, '2026-11-19 00:00:00');
     INSERT INTO rank_snapshots VALUES
-      (0, 'imported', 'kw', 'desktop', 6, '2025-12-25 00:01:00'),
-      (1, 'before', 'kw', 'desktop', 3, '2026-10-08 00:01:00'),
-      (2, 'after', 'kw', 'desktop', NULL, '2026-11-17 00:01:00'),
-      (3, 'subset', 'kw', 'desktop', 2, '2026-11-18 00:01:00'),
-      (4, 'other', 'kw', 'desktop', 1, '2026-11-19 00:01:00');
+      (0, 'imported', 'kw', 'desktop', 6, NULL, '2025-12-25 00:01:00'),
+      (1, 'before', 'kw', 'desktop', 3, NULL, '2026-10-08 00:01:00'),
+      (2, 'after', 'kw', 'desktop', NULL, NULL, '2026-11-17 00:01:00'),
+      (3, 'subset', 'kw', 'desktop', 2, NULL, '2026-11-18 00:01:00'),
+      (4, 'other', 'kw', 'desktop', 1, NULL, '2026-11-19 00:01:00');
   `);
   queries = await import("./snapshotQueries");
 });
@@ -47,7 +47,8 @@ describe("rank reporting SQL", () => {
       "after",
     ]);
     expect(rows.map((r) => r.top3)).toEqual([0, 1, null, null, 0]);
-    expect(rows.map((r) => r.notRanking)).toEqual([0, 0, null, null, 1]);
+    expect(rows.map((r) => r.notRanking)).toEqual([0, 0, null, null, 0]);
+    expect(rows.map((r) => r.unknown)).toEqual([0, 0, 1, 1, 1]);
   });
   it("keeps empty history columns, including the completely missing device", async () => {
     const desktop = await queries.getPositionMatrix("cfg", "desktop", 3);

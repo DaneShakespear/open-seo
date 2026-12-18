@@ -284,6 +284,7 @@ function snapshot(
     position,
     url: position === null ? null : `https://${domain}${path}`,
     serpFeatures: null,
+    outcome: position === null ? "not_ranking" : "ranked",
     checkedAt,
   };
 }

@@ -68,15 +68,15 @@ function formatDataforseoRequestPath(url: RequestInfo): string {
 function createAuthenticatedFetch(
   classify?: DataforseoErrorClassifier,
   maxServerErrorRetries = DATAFORSEO_MAX_RETRIES,
+  timeoutMs = DATAFORSEO_REQUEST_TIMEOUT_MS,
 ) {
   return async (url: RequestInfo, init?: RequestInit): Promise<Response> => {
     const apiKey = await getRequiredEnvValue("DATAFORSEO_API_KEY");
     const headers = new Headers(init?.headers);
     headers.set("Authorization", `Basic ${apiKey}`);
     // Resolve the signal once so retries share the overall request timeout
-    // rather than restarting a fresh 60s budget on each attempt.
-    const signal =
-      init?.signal ?? AbortSignal.timeout(DATAFORSEO_REQUEST_TIMEOUT_MS);
+    // rather than restarting a fresh budget on each attempt.
+    const signal = init?.signal ?? AbortSignal.timeout(timeoutMs);
 
     for (let attempt = 0; ; attempt++) {
       const response = await fetch(url, { ...init, headers, signal });
@@ -122,8 +122,11 @@ function createAuthenticatedFetch(
 function http(
   classify?: DataforseoErrorClassifier,
   maxServerErrorRetries = DATAFORSEO_MAX_RETRIES,
+  timeoutMs = DATAFORSEO_REQUEST_TIMEOUT_MS,
 ) {
-  return { fetch: createAuthenticatedFetch(classify, maxServerErrorRetries) };
+  return {
+    fetch: createAuthenticatedFetch(classify, maxServerErrorRetries, timeoutMs),
+  };
 }
 
 // Per-section API factories. Each is created per-request so the auth secret is
@@ -135,8 +138,10 @@ export const serpApi = (classify?: DataforseoErrorClassifier) =>
 // Live SERP and task_post calls can be billed even when the provider returns a
 // 5xx. Never replay them automatically; recovery must be a separately approved
 // targeted run with its own credit ceiling.
-export const billedSerpApi = (classify?: DataforseoErrorClassifier) =>
-  new SerpApi(API_BASE, http(classify, 0));
+export const billedSerpApi = (
+  classify?: DataforseoErrorClassifier,
+  timeoutMs = DATAFORSEO_REQUEST_TIMEOUT_MS,
+) => new SerpApi(API_BASE, http(classify, 0, timeoutMs));
 export const businessDataApi = () => new BusinessDataApi(API_BASE, http());
 // task_post creates a billed task. A 5xx does not prove the provider skipped
 // the charge, so this client must not replay it (same rule as Lighthouse).

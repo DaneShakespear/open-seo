@@ -77,6 +77,7 @@ export function RankTrackingTable({
     selectAnchorRef,
     onKeywordClick: handleKeywordClick,
     locationName,
+    serpDepth,
   });
 
   const table = useAppTable({

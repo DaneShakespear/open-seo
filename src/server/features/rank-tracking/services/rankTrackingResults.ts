@@ -2,8 +2,10 @@ import { reportedRunStatus } from "../rankReporting";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
 import { toSqliteTimestamp } from "@/server/features/rank-tracking/rankTrackingTimestamps";
 import { AppError } from "@/server/lib/errors";
+import { readRankOutcome } from "@/shared/rankOutcome";
 import type { ComparePeriod } from "@/types/schemas/rank-tracking";
 import type {
+  RankSnapshotOutcome,
   RankTrackingDeviceResult,
   RankTrackingRow,
 } from "@/types/schemas/rank-tracking";
@@ -62,12 +64,15 @@ export async function getLatestResults(
     throw new AppError("INTERNAL_ERROR", "Rank tracking config not found");
   }
 
-  const previousPositions = new Map<string, number | null>();
+  const previousPositions = new Map<
+    string,
+    { position: number | null; outcome: RankSnapshotOutcome }
+  >();
   for (const snap of comparisonSnapshots) {
-    previousPositions.set(
-      `${snap.trackingKeywordId}:${snap.device}`,
-      snap.position,
-    );
+    previousPositions.set(`${snap.trackingKeywordId}:${snap.device}`, {
+      position: snap.position,
+      outcome: readRankOutcome(snap.outcome, snap.position),
+    });
   }
 
   // Fallback: for keyword+device combos with no comparison snapshot before
@@ -90,7 +95,10 @@ export async function getLatestResults(
     for (const snap of earliestSnapshots) {
       const key = `${snap.trackingKeywordId}:${snap.device}`;
       if (!previousPositions.has(key)) {
-        previousPositions.set(key, snap.position);
+        previousPositions.set(key, {
+          position: snap.position,
+          outcome: readRankOutcome(snap.outcome, snap.position),
+        });
       }
     }
   }
@@ -177,21 +185,30 @@ function parseSerpFeatures(raw: string | null): string[] {
 }
 
 function createEmptyDeviceResult(
-  previousPosition: number | null,
+  previous: {
+    position: number | null;
+    outcome: RankSnapshotOutcome;
+  } | null,
 ): RankTrackingDeviceResult {
   return {
     checked: false,
     checkedAt: null,
     position: null,
-    previousPosition,
+    previousPosition: previous?.position ?? null,
     rankingUrl: null,
     serpFeatures: [],
+    // No snapshot for this device. That is not a confirmed miss.
+    outcome: "unknown",
+    previousOutcome: previous?.outcome ?? "unknown",
   };
 }
 
 function toDeviceResult(
   snapshot: SnapshotRow,
-  previousPosition: number | null,
+  previous: {
+    position: number | null;
+    outcome: RankSnapshotOutcome;
+  } | null,
   isHistorical: boolean,
 ): RankTrackingDeviceResult {
   return {
@@ -199,8 +216,10 @@ function toDeviceResult(
     checkedAt: snapshot.checkedAt,
     isHistorical,
     position: snapshot.position,
-    previousPosition,
+    previousPosition: previous?.position ?? null,
     rankingUrl: snapshot.url,
     serpFeatures: parseSerpFeatures(snapshot.serpFeatures),
+    outcome: readRankOutcome(snapshot.outcome, snapshot.position),
+    previousOutcome: previous?.outcome ?? "unknown",
   };
 }

@@ -15,6 +15,7 @@ import {
   TrendRangeToggle,
   type TrendSeries,
 } from "./RankTrackingTrendChart";
+import { absentRankLabel, chartRankValue } from "./rankDisplay";
 
 const DEVICE_STYLE: Record<
   "desktop" | "mobile",
@@ -92,7 +93,10 @@ export function KeywordTrendModal({
     strokeDasharray: "4 3",
   }));
 
-  const chartData = useMemo(() => buildChartData(points), [points]);
+  const chartData = useMemo(
+    () => buildChartData(points, serpDepth),
+    [points, serpDepth],
+  );
 
   const historyRows = useMemo(() => buildHistoryRows(points), [points]);
 
@@ -101,8 +105,16 @@ export function KeywordTrendModal({
       new Date(r.checkedAt).toISOString(),
       DEVICE_STYLE[r.device].label,
       r.position ?? "",
-      r.checked ? "Checked" : "Unknown (missing check)",
-      r.checked ? csvChange(r.position, r.previousPosition) : "",
+      !r.checked
+        ? "Unknown (missing check)"
+        : r.outcome === "unverified"
+          ? "Unverified"
+          : r.outcome === "unknown"
+            ? "Unknown"
+            : r.outcome === "not_ranking" || r.position === null
+              ? "Not found in returned organic results"
+              : "Checked",
+      !r.checked ? "" : csvChange(r.position, r.previousPosition, r.outcome),
     ]);
 
   const handleCopy = () => {
@@ -207,7 +219,9 @@ export function KeywordTrendModal({
                   // centered neutral pill so it doesn't look like a stray number
                   // next to the "before → after" rows.
                   const noPrevious =
-                    r.position !== null && r.previousPosition === null;
+                    r.outcome === "ranked" &&
+                    r.position !== null &&
+                    r.previousOutcome !== "ranked";
                   return (
                     <tr key={`${r.device}-${r.checkedAt}-${idx}`}>
                       <td className="whitespace-nowrap text-xs">
@@ -223,13 +237,13 @@ export function KeywordTrendModal({
                           <span className="text-xs text-warning">
                             Unknown (missing check)
                           </span>
-                        ) : r.position === null ? (
-                          <span className="text-base-content/40 text-xs">
-                            Not found in returned organic results
-                          </span>
-                        ) : (
+                        ) : r.outcome === "ranked" && r.position != null ? (
                           <span className="font-mono text-sm">
                             {r.position}
+                          </span>
+                        ) : (
+                          <span className="text-base-content/40 text-xs">
+                            {absentRankLabel(r.outcome, serpDepth)}
                           </span>
                         )}
                       </td>
@@ -249,12 +263,15 @@ export function KeywordTrendModal({
                           </span>
                         ) : (
                           <DeviceRankCell
+                            serpDepth={serpDepth}
                             result={{
                               checked: r.checked,
                               position: r.position,
                               previousPosition: r.previousPosition,
                               rankingUrl: null,
                               serpFeatures: [],
+                              outcome: r.outcome,
+                              previousOutcome: r.previousOutcome,
                             }}
                           />
                         )}
@@ -336,15 +353,21 @@ interface ChartRow extends Record<string, unknown> {
 }
 
 /**
- * Pivot observations by run timestamp. Missing checks and checked-null results
- * have no numeric rank, so both break the line; history labels distinguish them.
+ * Pivot observations by run timestamp. A confirmed miss sits in the bottom
+ * band. Missing checks, unverified results, and legacy unknown nulls break the
+ * line so they are not read as a miss.
  */
-function buildChartData(points: RankKeywordHistoryPoint[]): ChartRow[] {
+function buildChartData(
+  points: RankKeywordHistoryPoint[],
+  serpDepth: number,
+): ChartRow[] {
   const byTime = new Map<number, ChartRow>();
   for (const p of points) {
     const ts = new Date(p.checkedAt).getTime();
     const row = byTime.get(ts) ?? { checkedAt: ts };
-    row[p.device] = p.checked ? p.position : null;
+    row[p.device] = p.checked
+      ? chartRankValue(p.position, p.outcome, serpDepth)
+      : null;
     byTime.set(ts, row);
   }
   return [...byTime.values()].toSorted((a, b) => a.checkedAt - b.checkedAt);
@@ -356,6 +379,8 @@ interface HistoryRow {
   position: number | null;
   previousPosition: number | null;
   checked: boolean;
+  outcome: RankKeywordHistoryPoint["outcome"];
+  previousOutcome: RankKeywordHistoryPoint["outcome"];
 }
 
 /**
@@ -363,21 +388,24 @@ interface HistoryRow {
  * same device, so the Δ column can reuse DeviceRankCell's 4-case logic.
  */
 function buildHistoryRows(points: RankKeywordHistoryPoint[]): HistoryRow[] {
-  const prevByDevice = new Map<"desktop" | "mobile", number | null>();
+  const prevByDevice = new Map<
+    "desktop" | "mobile",
+    { position: number | null; outcome: RankKeywordHistoryPoint["outcome"] }
+  >();
   const rows: HistoryRow[] = [];
   // points are oldest-first; walk forward to capture the prior position.
   for (const p of points) {
-    const hadPrevious = prevByDevice.has(p.device);
+    const previous = prevByDevice.get(p.device);
     rows.push({
       device: p.device,
       checked: p.checked,
       checkedAt: p.checkedAt,
       position: p.position,
-      previousPosition: hadPrevious
-        ? (prevByDevice.get(p.device) ?? null)
-        : null,
+      previousPosition: previous?.position ?? null,
+      outcome: p.outcome,
+      previousOutcome: previous?.outcome ?? "unknown",
     });
-    prevByDevice.set(p.device, p.position);
+    prevByDevice.set(p.device, { position: p.position, outcome: p.outcome });
   }
   return rows.toReversed();
 }

@@ -20,6 +20,14 @@ import {
   type DataforseoApiResponse,
 } from "@/server/lib/dataforseo/envelope";
 import { AppError } from "@/server/lib/errors";
+import type { RankMatchOutcome } from "@/server/lib/dataforseo/rankMatch";
+
+/**
+ * DataForSEO caps a live `resolve_goto_urls` call at 260s. The shared SERP
+ * client times out at 60s, which would abort the resolver, so rank-check live
+ * calls get their own budget. Interactive SERP reads stay on the short client.
+ */
+const RESOLVE_GOTO_LIVE_TIMEOUT_MS = 270_000;
 
 const classifyRankCheckBillingError = createDataforseoBillingClassifier({
   pathPrefix: "/serp/",
@@ -37,8 +45,9 @@ function clampSerpDepth(depth: number): number {
  * `find_targets_in` only applies together with it. DataForSEO rejects both,
  * so rank checks crawl the requested depth and match the domain locally.
  */
-function withoutRetiredSerpParams<T extends { toJSON(data?: object): object }>(
+function prepareOrganicRequest<T extends { toJSON(data?: object): object }>(
   request: T,
+  options?: { resolveGotoUrls?: boolean },
 ): T {
   const serialize = request.toJSON.bind(request);
   request.toJSON = (data?: object) => {
@@ -48,9 +57,10 @@ function withoutRetiredSerpParams<T extends { toJSON(data?: object): object }>(
     }
     delete body.stop_crawl_on_match;
     delete body.find_targets_in;
-    // Google now wraps destinations in opaque goto URLs. Matching those as
-    // google.com silently reports the target as absent.
-    body.resolve_goto_urls = true;
+    // The installed client has no field for this. Rank checks ask DataForSEO
+    // to follow goto redirects. Interactive SERP reads leave it off: the
+    // resolver can run past the shared 60s client timeout.
+    if (options?.resolveGotoUrls) body.resolve_goto_urls = true;
     return body;
   };
   return request;
@@ -101,7 +111,7 @@ export async function fetchLiveSerp(input: {
   languageCode: string;
 }): Promise<DataforseoApiResponse<SerpLiveItem[]>> {
   const response = await billedSerpApi().googleOrganicLiveAdvanced([
-    withoutRetiredSerpParams(
+    prepareOrganicRequest(
       new SerpGoogleOrganicLiveAdvancedRequestInfo({
         keyword: input.keyword,
         location_code: input.locationCode,
@@ -129,6 +139,14 @@ export interface RankCheckResult {
   position: number | null;
   url: string | null;
   serpFeatures: string[];
+  /**
+   * ranked: organic position for the tracked domain.
+   * not_ranking: every organic result was readable and none was the domain.
+   * unverified: a completed SERP still had an opaque Google wrapper (or an
+   * organic row with no host), so a miss cannot be confirmed.
+   * Transport and task failures are not this field — those stay a failed task.
+   */
+  outcome: RankMatchOutcome;
 }
 
 export async function fetchRankCheckSerp(input: {
@@ -147,8 +165,9 @@ export async function fetchRankCheckSerp(input: {
     : { location_code: input.locationCode };
   const response = await billedSerpApi(
     classifyRankCheckBillingError,
+    RESOLVE_GOTO_LIVE_TIMEOUT_MS,
   ).googleOrganicLiveAdvanced([
-    withoutRetiredSerpParams(
+    prepareOrganicRequest(
       new SerpGoogleOrganicLiveAdvancedRequestInfo({
         keyword: input.keyword,
         ...locationParams,
@@ -157,6 +176,7 @@ export async function fetchRankCheckSerp(input: {
         os: input.device === "desktop" ? "windows" : "android",
         depth,
       }),
+      { resolveGotoUrls: true },
     ),
   ]);
 
@@ -240,7 +260,7 @@ export async function postRankCheckTasks(input: {
     classifyRankCheckBillingError,
   ).googleOrganicTaskPost(
     input.tasks.map((task) =>
-      withoutRetiredSerpParams(
+      prepareOrganicRequest(
         new SerpGoogleOrganicTaskPostRequestInfo({
           keyword: task.keyword,
           ...locationParams,
@@ -252,6 +272,10 @@ export async function postRankCheckTasks(input: {
           // DataForSEO task id back to our keyword without relying on order.
           tag: `${task.keywordId}:${task.device}`,
         }),
+        // Normal-priority queued tasks default this to true. Set it anyway so
+        // a later priority change cannot silently stop unwrapping goto URLs.
+        // Resolution happens while the task waits in the queue, not at post.
+        { resolveGotoUrls: true },
       ),
     ),
   );
