@@ -50,7 +50,6 @@ function postedTask(
     os: device === "desktop" ? "windows" : "android",
     depth: 20,
     resolve_goto_urls: true,
-    resolve_poisoned_results: false,
     tag,
   };
 }

@@ -101,7 +101,7 @@ describe("TSB organic-result verification rollout", () => {
           });
           if (domain === "tsbpodiatry.com")
             expect(request.resolve_poisoned_results).toBe(true);
-          else expect(request.resolve_poisoned_results).toBe(false);
+          else expect(request).not.toHaveProperty("resolve_poisoned_results");
         }
       }
     },
@@ -129,7 +129,7 @@ describe("TSB organic-result verification rollout", () => {
     });
     const request = requestBody(fetchMock.mock.calls[0]?.[1])[0];
     expect(request).not.toHaveProperty("resolve_goto_urls");
-    expect(request.resolve_poisoned_results).toBe(false);
+    expect(request).not.toHaveProperty("resolve_poisoned_results");
   });
 
   it("adds exactly one verification page to TSB estimates, preserving other domains", () => {
