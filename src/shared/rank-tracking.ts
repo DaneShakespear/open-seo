@@ -60,15 +60,15 @@ export const rankCheckCostApprovalError = (
 // Cost estimation
 // ---------------------------------------------------------------------------
 
-/** Controlled TSB repair rollout. Do not expand paid verification to other
- * clients without their scope/cost approval. Keep request and estimate policy
- * together so the browser, MCP and workflow ceilings cannot disagree. */
+/** Approved TSB and Kre8 repair rollout. Other clients retain provider defaults.
+ * Keep request and estimate policy together so the browser, MCP and workflow
+ * ceilings cannot disagree. */
 export function verifyRankOrganicResults(domain = ""): boolean {
-  return (
+  return ["tsbpodiatry.com", "kre8media.com"].includes(
     domain
       .trim()
       .toLowerCase()
-      .replace(/^www\./, "") === "tsbpodiatry.com"
+      .replace(/^www\./, ""),
   );
 }
 

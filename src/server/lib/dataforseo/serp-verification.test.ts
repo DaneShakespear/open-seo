@@ -21,16 +21,20 @@ function requestBody(init: RequestInit | undefined) {
     .parse(JSON.parse(init.body));
 }
 
-describe("TSB organic-result verification rollout", () => {
+describe("Approved organic-result verification rollout", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
   it.each(["desktop", "mobile"] as const)(
-    "verifies TSB %s queued and live requests only",
+    "verifies approved %s queued and live requests only",
     async (device) => {
-      for (const domain of ["tsbpodiatry.com", "example.com"]) {
+      for (const domain of [
+        "tsbpodiatry.com",
+        "kre8media.com",
+        "example.com",
+      ]) {
         const fetchMock = vi
           .fn<typeof fetch>()
           .mockImplementation(async (_url, init) => {
@@ -99,7 +103,7 @@ describe("TSB organic-result verification rollout", () => {
             depth: 30,
             resolve_goto_urls: true,
           });
-          if (domain === "tsbpodiatry.com")
+          if (domain !== "example.com")
             expect(request.resolve_poisoned_results).toBe(true);
           else expect(request).not.toHaveProperty("resolve_poisoned_results");
         }
@@ -130,6 +134,18 @@ describe("TSB organic-result verification rollout", () => {
     const request = requestBody(fetchMock.mock.calls[0]?.[1])[0];
     expect(request).not.toHaveProperty("resolve_goto_urls");
     expect(request).not.toHaveProperty("resolve_poisoned_results");
+  });
+
+  it("matches Kre8 exactly and prices all 86 weekly observations with verification", () => {
+    expect(verifyRankOrganicResults(" WWW.KRE8MEDIA.COM ")).toBe(true);
+    expect(verifyRankOrganicResults("fake-kre8media.com")).toBe(false);
+    expect(verifyRankOrganicResults("kre8media.com.example.com")).toBe(false);
+    expect(
+      estimateRankCheckCredits(43, "both", 20, "queued", "kre8media.com"),
+    ).toEqual({ costUsd: 0.18163, costCredits: 182 });
+    expect(
+      estimateRankCheckCredits(43, "both", 20, "live", "kre8media.com"),
+    ).toEqual({ costUsd: 0.60544, costCredits: 688 });
   });
 
   it("adds exactly one verification page to TSB estimates, preserving other domains", () => {
