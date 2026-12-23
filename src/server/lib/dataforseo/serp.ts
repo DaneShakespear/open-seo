@@ -62,9 +62,8 @@ function prepareOrganicRequest<T extends { toJSON(data?: object): object }>(
     // to follow goto redirects. Interactive SERP reads leave it off: the
     // resolver can run past the shared 60s client timeout.
     if (options?.resolveGotoUrls) body.resolve_goto_urls = true;
-    // Pin the scoped rollout explicitly: the provider's default changed on
-    // December 21. Other clients must not acquire an unapproved surcharge.
-    body.resolve_poisoned_results = options?.verifyOrganicResults ?? false;
+    // Only TSB opts in explicitly; preserve other clients' existing provider defaults.
+    if (options?.verifyOrganicResults) body.resolve_poisoned_results = true;
     return body;
   };
   return request;

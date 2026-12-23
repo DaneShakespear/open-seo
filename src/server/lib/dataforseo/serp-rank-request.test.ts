@@ -139,7 +139,6 @@ describe("live rank check request", () => {
         os: "android",
         depth: 20,
         resolve_goto_urls: true,
-        resolve_poisoned_results: false,
       },
     ]);
     expect(result.data.position).toBe(2);
