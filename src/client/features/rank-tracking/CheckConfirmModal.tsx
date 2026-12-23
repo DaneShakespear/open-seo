@@ -9,6 +9,7 @@ import {
 } from "@/shared/rank-tracking";
 
 export function CheckConfirmModal({
+  domain,
   keywordCount,
   devices,
   serpDepth,
@@ -16,6 +17,7 @@ export function CheckConfirmModal({
   onRunNow,
   onCancel,
 }: {
+  domain: string;
   keywordCount: number;
   devices: RankTrackingConfig["devices"];
   serpDepth: number;
@@ -28,6 +30,7 @@ export function CheckConfirmModal({
     devices,
     serpDepth,
     "live",
+    domain,
   );
   const dc = devicesCount(devices);
   const totalChecks = keywordCount * dc;

@@ -350,6 +350,7 @@ function RankTrackingConfigModalContent({
             devices,
             serpDepth,
             schedule === "manual" ? "live" : "queued",
+            domain,
           );
           const checksPerMonth =
             schedule === "daily" ? 30 : schedule === "weekly" ? 4 : 1;
