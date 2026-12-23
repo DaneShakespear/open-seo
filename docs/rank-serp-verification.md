@@ -1,21 +1,31 @@
 # Scoped organic-result verification
 
-Approved December 22, 2026. Controlled six-observation provider comparison passed ($0.02); deployment and full tracker verification pending.
+Live and verified December 22, 2026 (Pacific). The approved TSB protection and complete current refresh are finished.
 
-Google can return normal-looking automated search pages with unrelated organic listings, while local panels remain correct. DataForSEO's documented `resolve_poisoned_results` option compares the organic list against Google's Web mode and marks restored rows `from_web`.
+## Request and billing policy
 
-The installed SDK predates this option. Add it after serialization, alongside the existing resolved-destination protection. Enable it only for the exact normalized `tsbpodiatry.com` domain through the shared `verifyRankOrganicResults` rollout policy. Other domains and research calls retain their existing provider-default requests. The provider independently changed its default on December21; this repair must not disable protection for other clients. This is a deliberately bounded repair rollout, not a general client settings interface. Do not expand it without scope and cost approval.
+The installed SDK predates `resolve_poisoned_results`, so TSB queued and manual requests add it after serialization. Exact normalized `tsbpodiatry.com` is the controlled explicit rollout. Workflow, service, MCP and browser estimates include one extra base-price verification page, including clean tasks. Other clients and research retain their original omitted parameter and provider-default behavior. Do not disable their protection to freeze an older vendor price. The provider independently changed its default on December 21; portfolio estimate reconciliation remains separate from this bounded repair.
 
-Both queued and live/manual requests use the same policy. Queue callers pass the target domain; the workflow, service/MCP estimates and browser estimates use it too. Estimates add one base-price verification page per task, including clean tasks. No schema, dependency, schedule, location, depth, history or Access-policy change is required.
+The release preserves PR4 observation outcomes, opaque-result uncertainty, the 270-second live redirect budget, and the existing 90-minute free queued collection window. No schema, dependency, schedule interval, location, depth, history or Access-policy change was required.
 
-Tests inspect the actual SDK-serialized desktop/mobile queued/live payloads, corrected organic result acceptance, actual billing preservation, untouched other-domain requests and TSB cost increments. Existing credit-ceiling/race/failure tests remain intact.
+## Verification
 
-Limitations: the provider can return the original page when its reference fetch fails. Merely enabling the flag does not prove accuracy. Old observations cannot be retrospectively repaired; preserve history and explain its quality limits. Never turn a local test pass into a live-repair claim.
+All 1,177 tests in 143 files, TypeScript, scoped type-aware lint and selfhost build passed. Tests inspect real SDK serialization for queued/live desktop/mobile calls, corrected result acceptance, billing preservation and matching TSB estimates. Live-request tests were split to respect the repository file-size limit.
 
-Release acceptance: approved cost limit; controlled comparison of failing queries with correction enabled/disabled; ordinary localized Google comparison; fresh deployment-state/Access/binding guard; Worker-only deployment; complete TSB refresh and current table readback; preserve all unrelated clients and prior collector/reporting repairs. Do not automatically retry an ambiguous paid request.
+Six controlled provider observations cost $0.02. Ordinary desktop results omitted TSB for core Prosper and brand queries; verification returned core organic #2 and brand #1 on both devices. All four corrected pages contained `from_web` markers. Ordinary localized Chrome confirmed prominence; exact ordinal identity is not asserted across account, time and user-agent differences.
+
+The approved 109-keyword, both-device refresh now has 218/218 current observations, no missing, earlier or unverified values, and no run error. Its 64 valid Live rows were preserved. Standard queued recovery supplied only the 154 missing pairs, all with corrected items and actual provider observation dates. Current MCP values match stored rows. Native desktop/mobile tables each show all 109 keywords, no partial banner or Earlier check labels, core #2 and brand #1. Existing historical gaps remain explicitly unknown.
+
+The 57,774 older observations retain matching aggregate fingerprints; exact current-run row comparisons also pass. Final runtime code is `9ccc828`, Worker `0e2cc784-821d-49f4-884e-a5c3f010d0a1` at 100%. Alchemy changed only the Worker, with eight resource no-ops. All 39 binding descriptors/plain values and both Access policies match baseline; secret values are not readable through that comparison.
+
+## Cost and remaining provider limits
+
+Dane approved up to $3 once and approximately $4/month additional raw TSB verification. Proof cost $0.02; missing-only queued recovery cost $0.3234. Original Live charges include timeout uncertainty, so an exact combined invoice amount is not claimed. The conservative combined provider maximum is $2.1336, within the cap. Added normal verification is $3.924 per 30 days at the existing 218 daily device checks; application estimates also include the existing 1.28 markup and tracking costs.
+
+Bulk Live requests encountered provider Internal SE Server Error, HTTP 524 and partial results. Missing-only queued recovery completed the task, but provider Live availability remains OPEN/MEDIUM as `OHI-20261222-openseo-live-serp-errors`. The next normal daily check is December 24 00:23 UTC (December 23 16:23 Pacific). Do not launch a duplicate full refresh or replay an ambiguous paid call.
+
+The provider can return the original page if its reference fetch fails. Enabling the flag is not universal accuracy certification, other clients have not been newly certified, and old ranks cannot be retroactively corrected. The provider-quality incident is mitigated for this TSB release while portfolio verification remains separate.
+
+Full receipts, source dates, guarded recovery, cost ceilings and visible acceptance: `/Users/daneshakespear/Workspace/Kre8Media/SEO/evidence/2026-12-22-tsb-approved-repair/`.
 
 Documentation: https://dataforseo.com/update/detect-and-resolve-poisoned-google-results-with-dataforseo-serp-api and https://docs.dataforseo.com/v3/serp/google/organic/task_post/.
-
-December22 integration retains main PR4 nullable observation outcomes, unverified handling and the 270-second resolved-URL live timeout. Candidate rebased by cherry-pick onto deployed main9cd844b. Current approval: up to$3 once for proof and one fullrefresh, about$4/month incremental TSB verification. Test matched ordinary provider desktop absence against corrected core#2/brand#1 on both devices; all four corrected pages carry from_web. Ordinary localized Chrome confirms TSB prominence, with account/time ordinal variation. All1,177tests/143files, types, scopedlint andselfhostbuild pass. Historical observations are preserved.
-
-Final scope review: do not pin other clients/research false merely to freeze old vendor prices. That changes behavior beyond the approved TSB repair. Preserve their original omitted parameter and provider defaults; only TSB has the explicit true override and surcharge estimate in this bounded release. Portfolio pricing reconciliation remains a separately recorded provider-default issue.
