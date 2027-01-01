@@ -343,13 +343,12 @@ function RankTrackingConfigModalContent({
         </div>
 
         {(() => {
-          // Scheduled checks run through the cheaper task queue; manual
-          // configs only ever pay the live price.
+          // Manual and scheduled checks both run through the task queue.
           const { costUsd: costPerKeyword } = estimateRankCheckCredits(
             1,
             devices,
             serpDepth,
-            schedule === "manual" ? "live" : "queued",
+            "queued",
             domain,
           );
           const checksPerMonth =

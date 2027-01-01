@@ -179,14 +179,14 @@ describe("rank tracking management MCP tools", () => {
     });
   });
 
-  it("returns the shared live cost estimate without starting a check", async () => {
+  it("returns the shared queued cost estimate without starting a check", async () => {
     mocks.estimateCost.mockResolvedValue({
-      costUsd: 0.0128,
+      costUsd: 0.01229,
       costCredits: 13,
       keywordCount: 8,
       devicesCount: 2,
       totalChecks: 16,
-      method: "live",
+      method: "queued",
       existingKeywordCount: 5,
       additionalKeywordCount: 3,
       scheduledEstimate: {
@@ -207,11 +207,11 @@ describe("rank tracking management MCP tools", () => {
       "8 keywords × 2 devices = 16 SERP checks",
     );
     expect(textContent(result)).toContain(
-      "additional separately billed live fallback",
+      "additional separately billed queued retry",
     );
     expect(result.structuredContent).toMatchObject({
       costCredits: 13,
-      method: "live",
+      method: "queued",
     });
     expect(mocks.estimateCost).toHaveBeenCalledWith(trackerId, projectId, 3);
     expect(mocks.triggerCheck).not.toHaveBeenCalled();
@@ -224,7 +224,7 @@ describe("rank tracking management MCP tools", () => {
       keywordCount: 5,
       devicesCount: 2,
       totalChecks: 10,
-      method: "live",
+      method: "queued",
       existingKeywordCount: 77,
       additionalKeywordCount: 0,
       isSubsetEstimate: true,
@@ -235,7 +235,7 @@ describe("rank tracking management MCP tools", () => {
       toolContext,
     );
 
-    expect(textContent(result)).toContain("targeted live check");
+    expect(textContent(result)).toContain("targeted queued check");
     expect(mocks.estimateCost).toHaveBeenCalledWith(trackerId, projectId, 0, [
       keywordId,
     ]);

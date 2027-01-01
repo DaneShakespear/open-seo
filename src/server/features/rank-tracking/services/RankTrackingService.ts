@@ -210,7 +210,7 @@ async function triggerCheck(input: {
       keywordCount,
       config.devices,
       config.serpDepth,
-      "live",
+      "queued",
       config.domain,
     );
     if (costCredits > input.maxCostCredits) {

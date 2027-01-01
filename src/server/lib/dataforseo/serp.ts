@@ -229,10 +229,12 @@ export async function fetchRankCheckSerp(input: {
 }
 
 // ---------------------------------------------------------------------------
-// Task-queue rank checks (scheduled runs). DataForSEO's standard queue costs
-// ~30% of the live endpoint; tasks complete in ~5 minutes on average. The flow
-// is task_post (charged) -> poll task_get (free) -> live fallback for
-// stragglers, orchestrated by the rank check workflow.
+// Task-queue rank checks (manual and scheduled runs). DataForSEO's standard
+// queue costs ~30% of the live endpoint; tasks complete in ~5 minutes on
+// average. The flow is task_post (charged) -> poll task_get (free) -> one
+// free final collection of original pending tasks -> one queued retry for
+// definitively failed or rejected pairs, orchestrated by the rank check
+// workflow.
 // ---------------------------------------------------------------------------
 
 export interface RankCheckTaskInput {
@@ -305,7 +307,7 @@ export async function postRankCheckTasks(input: {
   // "Task Created" and their own cost (charged at post time). Cost is summed
   // over every entry — accepted or not — so anything DataForSEO charged is
   // metered. Rejected entries get no posted task; the workflow falls back to
-  // the live endpoint for any keyword/device pair missing from the result.
+  // one queued retry for any keyword/device pair missing from the result.
   const byTag = new Map(
     input.tasks.map((task) => [`${task.keywordId}:${task.device}`, task]),
   );

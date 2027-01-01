@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   countRunsStartedSince: vi.fn(),
   autumnCheck: vi.fn(),
   createDataforseoClient: vi.fn(),
-  runLiveCheck: vi.fn(),
+  runQueuedCheck: vi.fn(),
   failRunIfActive: vi.fn(),
   captureServerEvent: vi.fn(),
   isHostedServerAuthMode: vi.fn(),
@@ -39,8 +39,7 @@ vi.mock("@/server/features/rank-tracking/services/rankCheckRunGuards", () => ({
   failRunIfActive: mocks.failRunIfActive,
 }));
 vi.mock("@/server/workflows/rankCheckPaths", () => ({
-  runLiveCheck: mocks.runLiveCheck,
-  runQueuedCheck: vi.fn(),
+  runQueuedCheck: mocks.runQueuedCheck,
 }));
 vi.mock("@/server/workflows/pgStep", () => ({
   pgStep: (
@@ -97,7 +96,13 @@ describe("rank check workflow credit ceiling", () => {
     mocks.updateConfig.mockResolvedValue(undefined);
     mocks.countRunsStartedSince.mockResolvedValue(0);
     mocks.getSnapshotsForRun.mockResolvedValue([]);
-    mocks.runLiveCheck.mockResolvedValue({ checkedTasks: 0, failures: [] });
+    mocks.runQueuedCheck.mockResolvedValue({
+      queueTasks: 0,
+      queueCollected: 0,
+      fallbackTasks: 0,
+      fallbackChecked: 0,
+      fallbackFailures: [],
+    });
     mocks.isHostedServerAuthMode.mockResolvedValue(true);
     mocks.autumnCheck.mockResolvedValue({ balance: { remaining: 1_000 } });
   });
@@ -129,7 +134,7 @@ describe("rank check workflow credit ceiling", () => {
             devices: "desktop",
             serpDepth: 10,
             trigger: "manual",
-            maxCostCredits: 12,
+            maxCostCredits: 3,
           },
         },
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- workflow steps are executed directly by the pgStep mock
@@ -139,7 +144,7 @@ describe("rank check workflow credit ceiling", () => {
 
     expect(mocks.autumnCheck).not.toHaveBeenCalled();
     expect(mocks.createDataforseoClient).not.toHaveBeenCalled();
-    expect(mocks.runLiveCheck).not.toHaveBeenCalled();
+    expect(mocks.runQueuedCheck).not.toHaveBeenCalled();
   });
 
   it("accepts the same reloaded list at the approved ceiling", async () => {
@@ -157,7 +162,7 @@ describe("rank check workflow credit ceiling", () => {
       devices: "desktop",
       serpDepth: 10,
       trigger: "manual",
-      maxCostCredits: 12,
+      maxCostCredits: 4,
     });
 
     expect(result.keywords).toHaveLength(4);
@@ -193,9 +198,12 @@ describe("rank check workflow credit ceiling", () => {
     ]);
     mocks.isHostedServerAuthMode.mockResolvedValue(false);
     mocks.createDataforseoClient.mockReturnValue({});
-    mocks.runLiveCheck.mockResolvedValue({
-      checkedTasks: 0,
-      failures: [
+    mocks.runQueuedCheck.mockResolvedValue({
+      queueTasks: 1,
+      queueCollected: 0,
+      fallbackTasks: 1,
+      fallbackChecked: 0,
+      fallbackFailures: [
         {
           keywordId: "kw_1",
           keyword: "las vegas limo",
@@ -259,6 +267,13 @@ describe("rank check run settlement", () => {
     mocks.getSnapshotsForRun.mockResolvedValue([]);
     mocks.isHostedServerAuthMode.mockResolvedValue(false);
     mocks.createDataforseoClient.mockReturnValue({});
+    mocks.runQueuedCheck.mockResolvedValue({
+      queueTasks: 0,
+      queueCollected: 0,
+      fallbackTasks: 0,
+      fallbackChecked: 0,
+      fallbackFailures: [],
+    });
   });
 
   afterEach(() => {
@@ -291,7 +306,13 @@ describe("rank check run settlement", () => {
   }
 
   it("marks a run that stores no results as failed and retries it", async () => {
-    mocks.runLiveCheck.mockResolvedValue({ checkedTasks: 0, failures: [] });
+    mocks.runQueuedCheck.mockResolvedValue({
+      queueTasks: 0,
+      queueCollected: 0,
+      fallbackTasks: 0,
+      fallbackChecked: 0,
+      fallbackFailures: [],
+    });
 
     await runManualCheck();
 
@@ -305,9 +326,12 @@ describe("rank check run settlement", () => {
   });
 
   it("records a DataForSEO 402 as dataforseo_payment_required", async () => {
-    mocks.runLiveCheck.mockResolvedValue({
-      checkedTasks: 0,
-      failures: [
+    mocks.runQueuedCheck.mockResolvedValue({
+      queueTasks: 1,
+      queueCollected: 0,
+      fallbackTasks: 0,
+      fallbackChecked: 0,
+      fallbackFailures: [
         {
           keywordId: "kw_1",
           keyword: "open seo",
@@ -337,7 +361,13 @@ describe("rank check run settlement", () => {
     mocks.getSnapshotsForRun.mockResolvedValue([
       { trackingKeywordId: "kw_1", device: "desktop" },
     ]);
-    mocks.runLiveCheck.mockResolvedValue({ checkedTasks: 1, failures: [] });
+    mocks.runQueuedCheck.mockResolvedValue({
+      queueTasks: 1,
+      queueCollected: 1,
+      fallbackTasks: 0,
+      fallbackChecked: 0,
+      fallbackFailures: [],
+    });
 
     await runManualCheck();
 
@@ -352,9 +382,12 @@ describe("rank check run settlement", () => {
 
   it("stops retrying a persistent failure until the next UTC day", async () => {
     mocks.countRunsStartedSince.mockResolvedValue(3);
-    mocks.runLiveCheck.mockResolvedValue({
-      checkedTasks: 0,
-      failures: [
+    mocks.runQueuedCheck.mockResolvedValue({
+      queueTasks: 1,
+      queueCollected: 0,
+      fallbackTasks: 0,
+      fallbackChecked: 0,
+      fallbackFailures: [
         {
           keywordId: "kw_1",
           keyword: "open seo",

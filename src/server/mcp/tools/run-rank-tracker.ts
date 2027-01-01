@@ -38,7 +38,7 @@ export const runRankTrackerTool = {
   config: {
     title: "Run rank tracker",
     description:
-      "Start an explicit live rank check for every keyword, or only optional keywordIds, across configured devices. This spends credits: call estimate_rank_tracker_cost with the same keywordIds, show the estimate to the user, and pass the approved credit amount as maxCostCredits. A fresh estimate above that ceiling is rejected. Hosted accounts require a paid plan, while self-hosted deployments are not plan-gated. If a run is already in progress, its blocking run ID is reported without starting or charging another check. The schedule is unchanged.",
+      "Start an explicit queued rank check for every keyword, or only optional keywordIds, across configured devices. Results typically take several minutes. This spends credits: call estimate_rank_tracker_cost with the same keywordIds, show the estimate to the user, and pass the approved credit amount as maxCostCredits. A fresh estimate above that ceiling is rejected. Hosted accounts require a paid plan, while self-hosted deployments are not plan-gated. If a run is already in progress, its blocking run ID is reported without starting or charging another check. The schedule is unchanged.",
     inputSchema,
     outputSchema: z
       .object({
