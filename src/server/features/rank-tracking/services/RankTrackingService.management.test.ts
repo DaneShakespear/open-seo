@@ -96,7 +96,7 @@ describe("RankTrackingService management invariants", () => {
     if (!(error instanceof Error) || !("code" in error)) throw error;
     expect(error.code).toBe("VALIDATION_ERROR");
     expect(error.message).toContain("nominal queued estimate");
-    expect(error.message).toContain("Live fallback");
+    expect(error.message).toContain("queued retry");
     expect(mocks.addKeywordsToConfig).not.toHaveBeenCalled();
   });
 
@@ -190,7 +190,7 @@ describe("RankTrackingService management invariants", () => {
     expect(result).toEqual({ removed: 1, removedIds: ["owned_id"] });
   });
 
-  it("uses the same live cost invariant exposed to the browser", async () => {
+  it("uses the same queued cost invariant exposed to the browser", async () => {
     mocks.getKeywordCountForConfig.mockResolvedValue(5);
 
     await expect(
@@ -199,7 +199,7 @@ describe("RankTrackingService management invariants", () => {
       keywordCount: 5,
       devicesCount: 2,
       totalChecks: 10,
-      method: "live",
+      method: "queued",
       existingKeywordCount: 5,
       additionalKeywordCount: 0,
       scheduledEstimate: {
@@ -220,7 +220,7 @@ describe("RankTrackingService management invariants", () => {
     ).resolves.toMatchObject({
       keywordCount: 1,
       totalChecks: 2,
-      costCredits: 6,
+      costCredits: 2,
       existingKeywordCount: 2,
       additionalKeywordCount: 0,
       isSubsetEstimate: true,
@@ -278,12 +278,12 @@ describe("RankTrackingService management invariants", () => {
       configId: "config_1",
       projectId: "project_1",
       billingCustomer,
-      maxCostCredits: 11,
+      maxCostCredits: 3,
     }).catch((cause: unknown) => cause);
     expect(error).toBeInstanceOf(Error);
     if (!(error instanceof Error) || !("code" in error)) throw error;
     expect(error.code).toBe("VALIDATION_ERROR");
-    expect(error.message).toContain("costs 12 credits");
+    expect(error.message).toContain("costs 4 credits");
     expect(mocks.beginRankCheckRun).not.toHaveBeenCalled();
   });
 
@@ -298,11 +298,11 @@ describe("RankTrackingService management invariants", () => {
         configId: "config_1",
         projectId: "project_1",
         billingCustomer,
-        maxCostCredits: 12,
+        maxCostCredits: 4,
       }),
     ).resolves.toEqual({ ok: true, runId: "run_1" });
     expect(mocks.beginRankCheckRun).toHaveBeenCalledWith(
-      expect.objectContaining({ maxCostCredits: 12 }),
+      expect.objectContaining({ maxCostCredits: 4 }),
     );
   });
 
@@ -315,7 +315,7 @@ describe("RankTrackingService management invariants", () => {
         projectId: "project_1",
         billingCustomer,
         keywordIds: ["kw_2", "kw_2"],
-        maxCostCredits: 6,
+        maxCostCredits: 2,
       }),
     ).resolves.toEqual({ ok: true, runId: "run_1" });
 
@@ -323,7 +323,7 @@ describe("RankTrackingService management invariants", () => {
       expect.objectContaining({
         keywordIds: ["kw_2"],
         keywordsTotal: 1,
-        maxCostCredits: 6,
+        maxCostCredits: 2,
       }),
     );
   });
@@ -335,7 +335,7 @@ describe("RankTrackingService management invariants", () => {
         projectId: "project_1",
         billingCustomer,
         keywordIds: ["kw_foreign"],
-        maxCostCredits: 6,
+        maxCostCredits: 2,
       }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
     expect(mocks.beginRankCheckRun).not.toHaveBeenCalled();

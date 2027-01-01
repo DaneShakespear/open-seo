@@ -153,7 +153,7 @@ async function estimateCost(
     keywordCount,
     config.devices,
     config.serpDepth,
-    "live",
+    "queued",
     config.domain,
   );
   const scheduleInterval = isScheduledRankTrackingInterval(
@@ -167,7 +167,7 @@ async function estimateCost(
     keywordCount,
     devicesCount: devicesCount(config.devices),
     totalChecks: keywordCount * devicesCount(config.devices),
-    method: "live" as const,
+    method: "queued" as const,
     existingKeywordCount,
     additionalKeywordCount: selectedKeywordIds
       ? 0
@@ -225,7 +225,7 @@ function scheduledApprovalError(
 ) {
   return new AppError(
     "VALIDATION_ERROR",
-    `Adding these keywords would make each ${scheduleInterval} scheduled check cost a nominal queued estimate of ${estimate.costCredits} credits (~$${estimate.costUsd.toFixed(4)} per check; ~${estimate.monthlyCostCredits} credits/month). Call estimate_rank_tracker_cost with additionalKeywordCount, show the recurring estimate and live-fallback caveat to the user, then retry with maxEstimatedScheduledCheckCredits set to the approved per-check estimate. Live fallback for rejected, failed, or timed-out queued tasks may use additional separately billed credits.`,
+    `Adding these keywords would make each ${scheduleInterval} scheduled check cost a nominal queued estimate of ${estimate.costCredits} credits (~$${estimate.costUsd.toFixed(4)} per check; ~${estimate.monthlyCostCredits} credits/month). Call estimate_rank_tracker_cost with additionalKeywordCount, show the recurring estimate and queued-retry caveat to the user, then retry with maxEstimatedScheduledCheckCredits set to the approved per-check estimate. One queued retry for rejected or failed keyword/device pairs may use additional separately billed credits. Original pending tasks are collected for free and are not repurchased.`,
   );
 }
 

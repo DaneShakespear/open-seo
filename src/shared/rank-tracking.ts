@@ -22,20 +22,10 @@ const QUEUED_BASE_PAGE_COST_USD = 0.0006;
 const QUEUED_EXTRA_PAGE_COST_USD = 0.00045;
 
 /**
- * How a rank check reaches DataForSEO: "live" is the instant endpoint used for
- * manual checks; "queued" is the cheaper task queue used for scheduled checks.
+ * How a rank check reaches DataForSEO. Rank tracking uses the task queue.
+ * "live" remains available for the live SERP client and its cost formula.
  */
 type RankCheckMethod = "live" | "queued";
-
-/** How many keywords are checked per batch */
-export const KEYWORDS_PER_BATCH = 10;
-
-/**
- * Approximate seconds for one live batch. `resolve_goto_urls` adds about 40s
- * per call (DataForSEO caps the call at 260s). Calls in a batch run together,
- * so this is wall time for the batch, not per keyword.
- */
-export const SECONDS_PER_BATCH = 50;
 
 /** Soft application limit for keywords per rank tracking config */
 export const MAX_KEYWORDS_PER_CONFIG = 1000;
@@ -123,8 +113,9 @@ export function estimateRankCheckCredits(
     costCredits += Math.ceil(callCostUsd * AUTUMN_SEO_DATA_CREDITS_PER_USD);
   }
 
-  // This is the nominal queued task_post estimate. Rejected, failed, or
-  // timed-out tasks can later incur additional live-fallback spend.
+  // This is the nominal queued task_post estimate. Rejected or failed tasks
+  // can later incur one additional queued retry. Pending original tasks are
+  // collected for free and are not repurchased.
   costUsd = roundUsdForBilling(costUsd);
   return { costUsd, costCredits };
 }

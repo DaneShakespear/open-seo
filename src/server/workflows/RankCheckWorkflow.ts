@@ -9,7 +9,6 @@ import type { BillingCustomerContext } from "@/server/billing/subscription";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
 import { failRunIfActive } from "@/server/features/rank-tracking/services/rankCheckRunGuards";
 import {
-  runLiveCheck,
   runQueuedCheck,
   type LiveCheckStats,
   type QueuedCheckStats,
@@ -92,7 +91,7 @@ export async function prepareRankCheckKeywords(input: {
     trackingKeywords.length,
     input.devices,
     input.serpDepth,
-    input.trigger === "scheduled" ? "queued" : "live",
+    "queued",
     input.domain,
   );
   if (input.maxCostCredits != null && costCredits > input.maxCostCredits) {
@@ -103,8 +102,8 @@ export async function prepareRankCheckKeywords(input: {
   }
 
   // Verify the user has enough credits for the full check before starting.
-  // Scheduled checks go through the cheaper task queue, so estimate at queued
-  // pricing — a live-price estimate would skip checks the user can afford.
+  // Manual and scheduled checks both use the task queue, so estimate at
+  // queued pricing.
   if (await isHostedServerAuthMode()) {
     const [monthlyCheck, topupCheck] = await Promise.all([
       autumn.check({
@@ -293,13 +292,9 @@ export class RankCheckWorkflow extends WorkflowEntrypoint<
           locationName,
           runId,
         };
-        // Scheduled checks use DataForSEO's task queue (~30% of live cost);
-        // manual checks stay on the live endpoint for instant results.
-        if (trigger === "scheduled") {
-          queueStats = await runQueuedCheck(step, checkContext);
-        } else {
-          liveStats = await runLiveCheck(step, checkContext);
-        }
+        // All rank checks use the asynchronous queue. Live requests can return
+        // HTTP 524 while DataForSEO later completes and bills the same search.
+        queueStats = await runQueuedCheck(step, checkContext);
       } catch (error) {
         // Batch failure — snapshots for completed batches are already
         // persisted incrementally. Continue to finalization.
