@@ -136,6 +136,12 @@ function normalizeOffset(value: number | undefined): number {
 export function mapGa4ReportError(error: unknown): never {
   if (error instanceof Ga4ReportError) throw error;
   if (error instanceof Ga4TokenError) {
+    if (error.serviceAccountAuth) {
+      throw new Ga4ReportError(
+        "ga4_upstream_unavailable",
+        "Google Analytics service-account authentication failed.",
+      );
+    }
     throw new Ga4ReportError(
       "ga4_reconnect_required",
       "The Google Analytics connection has expired or was revoked.",
@@ -155,6 +161,12 @@ export function mapGa4ReportError(error: unknown): never {
   }
   if (error instanceof Ga4DataApiError || error instanceof Ga4AdminApiError) {
     if (error.status === 401) {
+      if (error.serviceAccountAuth) {
+        throw new Ga4ReportError(
+          "ga4_upstream_unavailable",
+          "Google Analytics service-account authentication failed.",
+        );
+      }
       throw new Ga4ReportError(
         "ga4_reconnect_required",
         "The Google Analytics connection has expired or was revoked.",
@@ -172,7 +184,9 @@ export function mapGa4ReportError(error: unknown): never {
       }
       throw new Ga4ReportError(
         "ga4_property_inaccessible",
-        "The connected Google account can no longer access this property.",
+        error.serviceAccountAuth
+          ? "The Google Analytics service account does not have access to this property. Grant the service account email Viewer on the GA4 property."
+          : "The connected Google account can no longer access this property.",
       );
     }
     if (error.status === 404) {

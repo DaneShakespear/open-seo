@@ -77,3 +77,11 @@ the connected Google account has access to the property.
 
 **Connection expired** — reconnect the Google account. OAuth apps left in
 Google's Testing status can receive short-lived refresh grants.
+
+## Optional service-account reads
+
+If the stored user OAuth grant has expired, set the Worker secret with
+`wrangler secret put GA4_SERVICE_ACCOUNT_JSON` (the full service-account JSON
+key). The service-account email must have Viewer on each GA4 property. Existing
+project property mappings and OAuth connection rows stay in place; removing the
+secret restores the previous OAuth behaviour.

@@ -14,6 +14,7 @@ async function getMeasurementHealth(projectId: string) {
   const client = createGa4AdminClient({
     userId: connection.connectedByUserId,
     ga4AccountId: connection.ga4AccountId,
+    preferServiceAccount: true,
   });
   try {
     const streams = await client.listDataStreams(connection.propertyId);

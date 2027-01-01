@@ -52,6 +52,8 @@ OpenSEO supports two self-hosting paths:
 
 Either way, you need a DataForSEO API key to get SEO data. See [`docs/DATAFORSEO_API_KEY.md`](./docs/DATAFORSEO_API_KEY.md).
 
+Optional GA4 service-account reads: set the Worker secret with `wrangler secret put GA4_SERVICE_ACCOUNT_JSON`. The service-account email must have Viewer on each GA4 property.
+
 ### Service token for `/mcp`
 
 A machine client such as MetaMCP cannot complete a browser Access login. On a Cloudflare Access deployment, an allowlisted service token may call `/mcp` as an existing user. Signature, audience, and issuer checks stay the same. Every other route still requires a human Access login.
