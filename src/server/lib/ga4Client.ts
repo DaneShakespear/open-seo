@@ -7,6 +7,10 @@ import {
   Ga4MalformedResponseError,
   Ga4TokenError,
 } from "@/server/lib/ga4Errors";
+import {
+  getConfiguredGa4ServiceAccountJson,
+  getGa4ServiceAccountAccessToken,
+} from "@/server/lib/ga4ServiceAccount";
 import { GA4_OAUTH_PROVIDER_ID } from "@/shared/ga4";
 
 const GA4_ADMIN_API_BASE = "https://analyticsadmin.googleapis.com/v1beta";
@@ -149,10 +153,19 @@ async function getGa4AccessToken(opts: {
   return result.accessToken;
 }
 
-function adminMessageForStatus(status: number): string {
-  if (status === 401) return "Google Analytics connection expired.";
+function adminMessageForStatus(
+  status: number,
+  serviceAccountAuth: boolean,
+): string {
+  if (status === 401) {
+    return serviceAccountAuth
+      ? "Google Analytics service-account authentication failed."
+      : "Google Analytics connection expired.";
+  }
   if (status === 403) {
-    return "Google Analytics denied access. Check the account's property access and enabled APIs.";
+    return serviceAccountAuth
+      ? "The Google Analytics service account does not have access to this property. Grant the service account email Viewer on the GA4 property."
+      : "Google Analytics denied access. Check the account's property access and enabled APIs.";
   }
   if (status === 429) return "Google Analytics rate limit reached.";
   return `Google Analytics Admin API error (${status}).`;
@@ -162,39 +175,72 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
+type Ga4AccessToken = {
+  token: string;
+  serviceAccountAuth: boolean;
+};
+
+async function getGa4ReadAccessToken(opts: {
+  userId: string;
+  ga4AccountId: string;
+  preferServiceAccount: boolean;
+}): Promise<Ga4AccessToken> {
+  if (opts.preferServiceAccount) {
+    const serviceAccountJson = await getConfiguredGa4ServiceAccountJson();
+    if (serviceAccountJson) {
+      return {
+        token: await getGa4ServiceAccountAccessToken(serviceAccountJson),
+        serviceAccountAuth: true,
+      };
+    }
+  }
+  return {
+    token: await getGa4AccessToken(opts),
+    serviceAccountAuth: false,
+  };
+}
+
 function memoizedGa4AccessToken(opts: {
   userId: string;
   ga4AccountId: string;
+  preferServiceAccount: boolean;
 }) {
-  let accessTokenPromise: Promise<string> | undefined;
-  return () => (accessTokenPromise ??= getGa4AccessToken(opts));
+  let accessTokenPromise: Promise<Ga4AccessToken> | undefined;
+  return () => (accessTokenPromise ??= getGa4ReadAccessToken(opts));
 }
 
 /** Read-only Admin API client used only for account/property discovery. */
 export function createGa4AdminClient(opts: {
   userId: string;
   ga4AccountId: string;
+  preferServiceAccount?: boolean;
 }) {
-  const accessToken = memoizedGa4AccessToken(opts);
+  const accessToken = memoizedGa4AccessToken({
+    userId: opts.userId,
+    ga4AccountId: opts.ga4AccountId,
+    preferServiceAccount: opts.preferServiceAccount === true,
+  });
 
   async function request(url: string): Promise<unknown> {
-    const token = await accessToken();
+    const auth = await accessToken();
     let response: Response;
     try {
       response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${auth.token}` },
       });
     } catch (error) {
       if (isAbortError(error)) throw error;
       throw new Ga4AdminApiError(
         0,
         "Google Analytics Admin API is temporarily unavailable.",
+        auth.serviceAccountAuth,
       );
     }
     if (!response.ok) {
       throw new Ga4AdminApiError(
         response.status,
-        adminMessageForStatus(response.status),
+        adminMessageForStatus(response.status, auth.serviceAccountAuth),
+        auth.serviceAccountAuth,
       );
     }
     return response.json();
@@ -404,10 +450,21 @@ function safeRetryAfter(response: Response): number | null {
   return Math.min(Number(value), 86_400);
 }
 
-function dataMessageForStatus(status: number): string {
+function dataMessageForStatus(
+  status: number,
+  serviceAccountAuth: boolean,
+): string {
   if (status === 400) return "Google Analytics rejected this report.";
-  if (status === 401) return "Google Analytics connection expired.";
-  if (status === 403) return "Google Analytics denied access to this property.";
+  if (status === 401) {
+    return serviceAccountAuth
+      ? "Google Analytics service-account authentication failed."
+      : "Google Analytics connection expired.";
+  }
+  if (status === 403) {
+    return serviceAccountAuth
+      ? "The Google Analytics service account does not have access to this property. Grant the service account email Viewer on the GA4 property."
+      : "Google Analytics denied access to this property.";
+  }
   if (status === 429) return "Google Analytics reporting quota was exhausted.";
   return "Google Analytics reporting is temporarily unavailable.";
 }
@@ -418,19 +475,23 @@ export function createGa4DataClient(opts: {
   propertyId: string;
 }) {
   const propertyId = propertyIdSchema.parse(opts.propertyId);
-  const accessToken = memoizedGa4AccessToken(opts);
+  const accessToken = memoizedGa4AccessToken({
+    userId: opts.userId,
+    ga4AccountId: opts.ga4AccountId,
+    preferServiceAccount: true,
+  });
 
   return {
     async runReport(
       request: Ga4RunReportRequest,
     ): Promise<Ga4RunReportResponse> {
-      const token = await accessToken();
+      const auth = await accessToken();
       let response: Response;
       try {
         response = await fetch(`${GA4_DATA_API_BASE}/${propertyId}:runReport`, {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${auth.token}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify(request),
@@ -440,6 +501,9 @@ export function createGa4DataClient(opts: {
         throw new Ga4DataApiError(
           0,
           "Google Analytics reporting is temporarily unavailable.",
+          null,
+          null,
+          auth.serviceAccountAuth,
         );
       }
       if (!response.ok) {
@@ -465,9 +529,10 @@ export function createGa4DataClient(opts: {
         }
         throw new Ga4DataApiError(
           response.status,
-          dataMessageForStatus(response.status),
+          dataMessageForStatus(response.status, auth.serviceAccountAuth),
           safeRetryAfter(response),
           upstreamReason,
+          auth.serviceAccountAuth,
         );
       }
 

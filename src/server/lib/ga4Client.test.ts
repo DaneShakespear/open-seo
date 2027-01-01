@@ -6,6 +6,7 @@ import {
   Ga4MalformedResponseError,
   Ga4TokenError,
 } from "./ga4Errors";
+import { resetGa4ServiceAccountTokenCache } from "./ga4ServiceAccount";
 
 const mocks = vi.hoisted(() => ({
   getAccessToken: vi.fn(),
@@ -27,11 +28,17 @@ function requestUrl(input: RequestInfo | URL): string {
 
 describe("ga4Client admin API", () => {
   beforeEach(() => {
+    delete process.env.GA4_SERVICE_ACCOUNT_JSON;
+    resetGa4ServiceAccountTokenCache();
     mocks.getAccessToken.mockResolvedValue({ accessToken: "ga4_tok" });
     vi.stubGlobal("fetch", mocks.fetch);
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    delete process.env.GA4_SERVICE_ACCOUNT_JSON;
+    resetGa4ServiceAccountTokenCache();
+    vi.unstubAllGlobals();
+  });
 
   it("uses the dedicated Analytics grant and paginates property discovery", async () => {
     mocks.fetch
@@ -257,11 +264,17 @@ const reportRequest = {
 
 describe("ga4Client data API", () => {
   beforeEach(() => {
+    delete process.env.GA4_SERVICE_ACCOUNT_JSON;
+    resetGa4ServiceAccountTokenCache();
     mocks.getAccessToken.mockResolvedValue({ accessToken: "token" });
     vi.stubGlobal("fetch", mocks.fetch);
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    delete process.env.GA4_SERVICE_ACCOUNT_JSON;
+    resetGa4ServiceAccountTokenCache();
+    vi.unstubAllGlobals();
+  });
 
   it("posts a fixed report to the selected property with its dedicated grant", async () => {
     mocks.fetch.mockResolvedValue(

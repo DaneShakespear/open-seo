@@ -2,6 +2,7 @@ export class Ga4AdminApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly serviceAccountAuth = false,
   ) {
     super(message);
     this.name = "Ga4AdminApiError";
@@ -12,6 +13,7 @@ export class Ga4TokenError extends Error {
   constructor(
     message: string,
     public readonly cause?: unknown,
+    public readonly serviceAccountAuth = false,
   ) {
     super(message);
     this.name = "Ga4TokenError";
@@ -24,6 +26,7 @@ export class Ga4DataApiError extends Error {
     message: string,
     public readonly retryAfterSeconds: number | null = null,
     public readonly upstreamReason: string | null = null,
+    public readonly serviceAccountAuth = false,
   ) {
     super(message);
     this.name = "Ga4DataApiError";

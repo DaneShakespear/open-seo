@@ -35,6 +35,11 @@ declare namespace Cloudflare {
     };
     GOOGLE_CLIENT_ID?: string;
     GOOGLE_CLIENT_SECRET?: string;
+    // Optional GA4 service-account JSON key. When set, GA4 reads use this
+    // instead of the stored user OAuth token. Set with
+    // `wrangler secret put GA4_SERVICE_ACCOUNT_JSON`. The service-account
+    // email must have Viewer on each GA4 property.
+    GA4_SERVICE_ACCOUNT_JSON?: string;
     LOOPS_API_KEY?: string;
     LOOPS_TRANSACTIONAL_VERIFY_EMAIL_ID?: string;
     LOOPS_TRANSACTIONAL_RESET_PASSWORD_ID?: string;
